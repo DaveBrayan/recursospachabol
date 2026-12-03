@@ -1,0 +1,245 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class RecursosPagesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_home_page_renders_full_faq_card_auth_modal_and_contactos_links(): void
+    {
+        $response = $this->get('/');
+
+        $response->assertStatus(200);
+        $response->assertSee('<title>Recursos Pachabol</title>', false);
+        $response->assertDontSee('Recursos para Ingenieros');
+        $response->assertSee('Recursos Digitales Especializados para Ingenieros');
+        $response->assertSee('id="heroSearchInput"', false);
+        $response->assertSee('faq-showcase--full');
+        $response->assertSee('faq-art--full');
+        $response->assertSee('id="authModal"', false);
+        $response->assertSee('id="tabLoginBtn"', false);
+        $response->assertSee('id="tabRegisterBtn"', false);
+        $response->assertSee('id="cartContinueBtn"', false);
+        $response->assertSee('id="floatingCartBtn"', false);
+        $response->assertSee('id="floatingCartCount"', false);
+        $response->assertSee('Seguir Comprando');
+        $response->assertSee(route('contactos'), false);
+        $response->assertSee(route('perfil'), false);
+        $response->assertSee('Mi Perfil');
+        $response->assertSee('images/Logo moderno de Recursos Pachabol.png');
+        $response->assertDontSee('images/logo_RI1-300x113.png');
+        $response->assertDontSee('images/logo-pachabol.jpg');
+        $response->assertSee('SISTEMA GERENCIAL 360™');
+        $response->assertSee('ESTUDIO DE CARGA DE FUEGO');
+        $response->assertSee('GUÍA PARA LA ELABORACIÓN DEL FORMULARIO DE NIVEL DE CATEGORIZACIÓN AMBIENTAL (FNCA)');
+        $response->assertSee('card-discount discount--animated', false);
+        $response->assertSee('DESCUENTO');
+        $response->assertSee('showcase-card', false);
+        $response->assertSee('bento-media-wrap', false);
+        $response->assertSee('bento-price-cutout', false);
+        $response->assertSee('bento-promo-bar', false);
+        $response->assertSee('bento-tags', false);
+        $response->assertSee('bento-actions', false);
+        $response->assertSee('Ver Detalles');
+        $response->assertSee('Agregar al carrito');
+        $response->assertDontSee('bento-head-row', false);
+        $this->assertSame(3, substr_count($response->getContent(), 'showcase-card'));
+    }
+
+    public function test_tienda_page_renders_unified_mosaic_and_distinctive_categories(): void
+    {
+        $response = $this->get('/tienda');
+
+        $response->assertStatus(200);
+        $response->assertSee('Tienda de Recursos Digitales');
+        $response->assertSee('id="storeMosaicGrid"', false);
+        $response->assertSee('id="storePagination"', false);
+        $response->assertSee('Mostrando 1–9 de 33 recursos');
+        $response->assertSee('card-discount discount--animated', false);
+        $response->assertSee('DESCUENTO');
+        $response->assertDontSee('card--bestseller');
+        $this->assertSame(9, substr_count($response->getContent(), 'class="mosaic-slot"'));
+
+        $response->assertSee('card-cat-pill cat-syso', false);
+        $response->assertSee('card-cat-pill cat-ambiente', false);
+        $response->assertSee('card-cat-pill cat-gestion', false);
+
+        $page4 = $this->get('/tienda?page=4');
+        $page4->assertStatus(200)
+            ->assertSee('Mostrando 28–33 de 33 recursos');
+        $this->assertSame(6, substr_count($page4->getContent(), 'class="mosaic-slot"'));
+
+        $inocuidad = $this->get('/tienda?categoria=inocuidad-alimentaria');
+        $inocuidad->assertStatus(200)
+            ->assertSee('card-cat-pill cat-inocuidad', false);
+    }
+
+    public function test_contactos_page_and_ajax_form_work(): void
+    {
+        $page = $this->get('/contactos');
+        $page->assertStatus(200)
+            ->assertSee('Envíanos un mensaje directo')
+            ->assertSee('contacto@pachabol.com')
+            ->assertSee('76767729')
+            ->assertDontSee('laboratorio@pachabol.com')
+            ->assertDontSee('76358189')
+            ->assertDontSee('3lf4u6')
+            ->assertSee('id="contactForm"', false);
+
+        $invalid = $this->postJson('/api/contactos/enviar', [
+            'nombre' => '',
+            'email' => 'no-email',
+            'mensaje' => 'corto',
+        ]);
+        $invalid->assertStatus(422)
+            ->assertJsonValidationErrors(['nombre', 'email', 'asunto', 'mensaje']);
+
+        $valid = $this->postJson('/api/contactos/enviar', [
+            'nombre' => 'Ing. Carlos Mendoza',
+            'email' => 'carlos@pachabol.com',
+            'telefono' => '76767729',
+            'asunto' => 'Consulta sobre recursos y plantillas',
+            'mensaje' => 'Necesito información sobre los manuales SST editables.',
+        ]);
+        $valid->assertStatus(200)
+            ->assertJson(['ok' => true]);
+    }
+
+    public function test_auth_modal_register_logout_and_login_work(): void
+    {
+        $register = $this->postJson('/api/auth/register', [
+            'name' => 'Ing. Laura Rojas',
+            'email' => 'laura@pachabol.com',
+            'password' => 'secreto123',
+            'password_confirmation' => 'secreto123',
+        ]);
+        $register->assertStatus(201)
+            ->assertJson(['ok' => true])
+            ->assertJsonPath('user.email', 'laura@pachabol.com');
+
+        $this->assertAuthenticated();
+
+        $logout = $this->postJson('/api/auth/logout');
+        $logout->assertStatus(200)->assertJson(['ok' => true]);
+        $this->assertGuest();
+
+        $badLogin = $this->postJson('/api/auth/login', [
+            'email' => 'laura@pachabol.com',
+            'password' => 'wrongpass',
+        ]);
+        $badLogin->assertStatus(422)->assertJson(['ok' => false]);
+
+        $login = $this->postJson('/api/auth/login', [
+            'email' => 'laura@pachabol.com',
+            'password' => 'secreto123',
+        ]);
+        $login->assertStatus(200)
+            ->assertJson(['ok' => true])
+            ->assertJsonPath('user.name', 'Ing. Laura Rojas');
+
+        $this->assertAuthenticated();
+    }
+
+    public function test_ajax_search_and_coupon_endpoints_work(): void
+    {
+        $home = $this->getJson('/api/recursos/buscar?scope=home');
+        $home->assertStatus(200)
+            ->assertJson(['ok' => true, 'total' => 3]);
+
+        $all = $this->getJson('/api/recursos/buscar?scope=tienda');
+        $all->assertStatus(200)
+            ->assertJson(['ok' => true, 'total' => 33]);
+
+        $query360 = $this->getJson('/api/recursos/buscar?q=360');
+        $query360->assertStatus(200)
+            ->assertJson(['ok' => true, 'total' => 1])
+            ->assertJsonFragment(['slug' => 'sistema-gerencial-360']);
+
+        $validCoupon = $this->postJson('/api/cupon/validar', ['code' => 'PACHABOL10']);
+        $validCoupon->assertStatus(200)
+            ->assertJson(['ok' => true, 'code' => 'PACHABOL10', 'percent' => 10]);
+
+        $invalidCoupon = $this->postJson('/api/cupon/validar', ['code' => 'INVALIDO']);
+        $invalidCoupon->assertStatus(422)
+            ->assertJson(['ok' => false]);
+    }
+
+    public function test_detalle_renders_zoom_stage_and_icon_modules_without_module_images(): void
+    {
+        $response = $this->get('/detalle');
+
+        $response->assertStatus(200);
+        $response->assertSee('SISTEMA GERENCIAL 360™');
+        $response->assertDontSee('MATERIAL ACTUALIZADO');
+        $response->assertSee('discount--animated', false);
+        $response->assertSee('DESCUENTO');
+        $response->assertSee('payment-badges', false);
+        $response->assertSee('QR Simple');
+        $response->assertDontSee('images/pagos.jpg');
+        $response->assertSee('id="heroImageStage"', false);
+        $response->assertSee('id="openZoomModalBtn"', false);
+        $response->assertSee('modules--pro');
+        $response->assertDontSee('images/mod-liderazgo.jpg');
+
+        $cargaFuego = $this->get('/detalle/estudio-de-carga-de-fuego');
+        $cargaFuego->assertStatus(200)
+            ->assertSee('ESTUDIO DE CARGA DE FUEGO')
+            ->assertDontSee('MATERIAL ACTUALIZADO');
+    }
+
+    public function test_mi_perfil_page_renders_mosaic_folder_explorer_and_invoices(): void
+    {
+        $guestPage = $this->get('/mi-perfil');
+        $guestPage->assertStatus(200)
+            ->assertSee('Mi Perfil')
+            ->assertSee('Vista Previa de Comprador')
+            ->assertSee('id="tabBtnRecursos"', false)
+            ->assertSee('id="tabBtnFacturas"', false)
+            ->assertSee('id="purchasedMosaicGrid"', false)
+            ->assertSee('showcase-card', false)
+            ->assertSee('bento-media-wrap', false)
+            ->assertSee('profile-simple-card', false)
+            ->assertSee('Revisar')
+            ->assertSee('id="profileFolderView"', false)
+            ->assertSee('id="folderExplorerApp"', false)
+            ->assertSee('id="folderTreesData"', false)
+            ->assertSee('id="tabPanelFacturas"', false)
+            ->assertSee('id="invoicesList"', false)
+            ->assertSee('SISTEMA GERENCIAL 360™')
+            ->assertSee('REC-2026-00148')
+            ->assertSee('id="invoiceModal"', false);
+
+        $demoLogin = $this->post('/mi-perfil/demo-login');
+        $demoLogin->assertRedirect('/mi-perfil');
+        $this->assertAuthenticated();
+
+        $authPage = $this->get('/mi-perfil');
+        $authPage->assertStatus(200)
+            ->assertSee('Ing. Carlos Mendoza')
+            ->assertSee('Consultora Técnica Andina SRL')
+            ->assertSee('Comprador Verificado')
+            ->assertDontSee('Vista Previa de Comprador');
+
+        $update = $this->postJson('/api/perfil/actualizar', [
+            'name' => 'Ing. Carlos Mendoza Actualizado',
+            'company' => 'Ingeniería Bolivia SRL',
+            'nit' => '99887766',
+            'phone' => '+591 70001122',
+            'city' => 'Cochabamba, Bolivia',
+        ]);
+        $update->assertStatus(200)
+            ->assertJson(['ok' => true])
+            ->assertJsonPath('profile.company', 'Ingeniería Bolivia SRL');
+
+        $download = $this->get('/mi-perfil/descargar/sistema-gerencial-360/sistema-gerencial-360-file-guia');
+        $download->assertStatus(200);
+        $this->assertStringContainsString(
+            'attachment;',
+            (string) $download->headers->get('Content-Disposition')
+        );
+    }
+}

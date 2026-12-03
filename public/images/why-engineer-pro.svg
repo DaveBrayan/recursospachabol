@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 460" width="640" height="460" role="img" aria-label="Ingeniero profesional con herramientas digitales Pachabol">
+  <defs>
+    <linearGradient id="engNavy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b2f68"/>
+      <stop offset="100%" stop-color="#061d42"/>
+    </linearGradient>
+    <linearGradient id="engGreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0ad17e"/>
+      <stop offset="100%" stop-color="#049b5c"/>
+    </linearGradient>
+    <filter id="engShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#092653" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+
+  <!-- Soft organic halo (no rectangle box!) -->
+  <circle cx="330" cy="230" r="185" fill="#d5f6e4" opacity="0.72"/>
+  <circle cx="420" cy="140" r="88" fill="#ffffff" opacity="0.55"/>
+
+  <!-- Industrial blueprint grid card behind -->
+  <g filter="url(#engShadow)" transform="translate(88, 76)">
+    <rect x="0" y="0" width="210" height="148" rx="18" fill="#ffffff"/>
+    <rect x="18" y="18" width="90" height="10" rx="5" fill="#092653"/>
+    <rect x="18" y="36" width="54" height="8" rx="4" fill="#05b66c"/>
+    <rect x="18" y="60" width="174" height="68" rx="10" fill="#eef6fd"/>
+    <polyline points="30,112 64,86 98,98 136,70 176,82" fill="none" stroke="#05b66c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="136" cy="70" r="5" fill="#092653"/>
+    <circle cx="176" cy="82" r="5" fill="#05b66c"/>
+  </g>
+
+  <!-- Engineer Character (clean modern flat-3D vector) -->
+  <g filter="url(#engShadow)" transform="translate(215, 72)">
+    <!-- Torso / Safety Vest -->
+    <path d="M52 204 C52 164 82 146 122 146 H158 C198 146 228 164 228 204 V324 H52 Z" fill="url(#engNavy)"/>
+    <!-- High-visibility emerald vest -->
+    <path d="M72 152 L112 152 L120 324 H64 Z" fill="url(#engGreen)"/>
+    <path d="M208 152 L168 152 L160 324 H216 Z" fill="url(#engGreen)"/>
+    <rect x="68" y="232" width="48" height="12" rx="4" fill="#dff8eb"/>
+    <rect x="164" y="232" width="48" height="12" rx="4" fill="#dff8eb"/>
+
+    <!-- Neck & Head -->
+    <rect x="122" y="114" width="36" height="36" rx="14" fill="#f3c5a2"/>
+    <rect x="102" y="54" width="76" height="78" rx="34" fill="#f7cfb0"/>
+    <!-- Glasses -->
+    <rect x="110" y="84" width="24" height="16" rx="6" fill="none" stroke="#092653" stroke-width="3.5"/>
+    <rect x="146" y="84" width="24" height="16" rx="6" fill="none" stroke="#092653" stroke-width="3.5"/>
+    <line x1="134" y1="91" x2="146" y2="91" stroke="#092653" stroke-width="3.5"/>
+    <!-- Smile -->
+    <path d="M128 111 Q140 120 152 111" fill="none" stroke="#092653" stroke-width="3.5" stroke-linecap="round"/>
+
+    <!-- Safety Helmet -->
+    <path d="M94 64 C94 26 186 26 186 64 Z" fill="#ffffff" stroke="#d5e5f2" stroke-width="2"/>
+    <rect x="84" y="60" width="112" height="12" rx="6" fill="#05b66c"/>
+    <rect x="132" y="26" width="16" height="36" rx="8" fill="#05b66c"/>
+
+    <!-- Tablet held by engineer -->
+    <g transform="translate(88, 206) rotate(-6)">
+      <rect x="0" y="0" width="136" height="94" rx="12" fill="#071d40" stroke="#1d4b91" stroke-width="3"/>
+      <rect x="10" y="10" width="116" height="74" rx="6" fill="#f7fbff"/>
+      <rect x="20" y="22" width="54" height="8" rx="4" fill="#092653"/>
+      <rect x="20" y="38" width="94" height="8" rx="4" fill="#c7e4f9"/>
+      <rect x="20" y="54" width="76" height="8" rx="4" fill="#c7e4f9"/>
+      <circle cx="102" cy="64" r="12" fill="#05b66c"/>
+      <path d="M97 64 L101 68 L108 60" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- Floating Verified Badge (Right) -->
+  <g filter="url(#engShadow)" transform="translate(442, 232)">
+    <rect x="0" y="0" width="138" height="72" rx="18" fill="#ffffff"/>
+    <circle cx="34" cy="36" r="18" fill="#dff8eb"/>
+    <path d="M26 36 L32 42 L43 30" fill="none" stroke="#05b66c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="62" y="24" width="58" height="9" rx="4.5" fill="#092653"/>
+    <rect x="62" y="40" width="42" height="8" rx="4" fill="#05b66c"/>
+  </g>
+</svg>
