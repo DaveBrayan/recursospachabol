@@ -462,7 +462,21 @@ class CatalogoRecursosService
             ];
         }
 
-        return $catalogo;
+        // Reordenar colocando primero los productos más recientes de PachaDash (id DESC)
+        $ordered = [];
+        foreach ($dbProducts as $row) {
+            $slug = (string) ($row['slug'] ?? '');
+            if ($slug !== '' && isset($catalogo[$slug])) {
+                $ordered[$slug] = $catalogo[$slug];
+            }
+        }
+        foreach ($catalogo as $slug => $item) {
+            if (!isset($ordered[$slug])) {
+                $ordered[$slug] = $item;
+            }
+        }
+
+        return $ordered;
     }
 
     /**

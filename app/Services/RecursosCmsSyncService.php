@@ -151,8 +151,7 @@ class RecursosCmsSyncService
         try {
             return DB::connection('pachadash_mysql')
                 ->table('recursos_products')
-                ->orderBy('sort_order')
-                ->orderBy('id')
+                ->orderByDesc('id')
                 ->get()
                 ->map(fn($p) => (array) $p)
                 ->all();
