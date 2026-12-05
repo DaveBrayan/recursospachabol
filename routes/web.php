@@ -36,6 +36,7 @@ Route::delete('/api/perfil/aportes/{id}', [PerfilController::class, 'destroyComm
 
 Route::post('/api/auth/login', [AuthModalController::class, 'login'])->name('api.auth.login');
 Route::post('/api/auth/register', [AuthModalController::class, 'register'])->name('api.auth.register');
+Route::post('/api/auth/check-availability', [AuthModalController::class, 'checkAvailability'])->name('api.auth.check');
 Route::post('/api/auth/logout', [AuthModalController::class, 'logout'])->name('api.auth.logout');
 
 Route::get('/detalle/{slug?}', [RecursoController::class, 'detalle'])->name('detalle');

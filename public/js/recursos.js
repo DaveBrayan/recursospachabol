@@ -1687,6 +1687,51 @@
   handleAuthSubmit(authLoginForm);
   handleAuthSubmit(authRegisterForm);
 
+  // Verificación en tiempo real de usuario único/similar y correo único
+  function bindLiveAvailability(inputId, statusId, fieldKey) {
+    const input = document.getElementById(inputId);
+    const statusEl = document.getElementById(statusId);
+    if (!input || !statusEl) return;
+
+    let timer = null;
+    async function runCheck() {
+      const val = (input.value || '').trim();
+      if (!val || (fieldKey === 'username' && val.length < 3) || (fieldKey === 'email' && !val.includes('@'))) {
+        statusEl.className = 'field-availability is-hidden';
+        statusEl.textContent = '';
+        return;
+      }
+      try {
+        const body = {};
+        body[fieldKey] = val;
+        const res = await postJson('/api/auth/check-availability', body);
+        const data = res.data || {};
+        if (!res.ok || !data.ok) return;
+        const available = fieldKey === 'username' ? data.username_available : data.email_available;
+        const msg = fieldKey === 'username' ? data.username_message : data.email_message;
+        if (!msg) {
+          statusEl.className = 'field-availability is-hidden';
+          return;
+        }
+        statusEl.textContent = (available ? '✓ ' : '✕ ') + msg;
+        statusEl.className = 'field-availability ' + (available ? 'is-ok' : 'is-taken');
+      } catch (e) {}
+    }
+
+    input.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(runCheck, 350);
+    });
+    input.addEventListener('blur', runCheck);
+  }
+
+  bindLiveAvailability('regUsername', 'regUsernameStatus', 'username');
+  bindLiveAvailability('regEmail', 'regEmailStatus', 'email');
+  bindLiveAvailability('chkRegUsername', 'chkRegUsernameStatus', 'username');
+  bindLiveAvailability('chkRegEmail', 'chkRegEmailStatus', 'email');
+  bindLiveAvailability('chkEmail', 'chkBillingEmailStatus', 'email');
+  bindLiveAvailability('profEmail', 'profEmailStatus', 'email');
+
   // 13. CONTACTOS PAGE FORM (AJAX + WHATSAPP DIRECTO)
   const contactForm = document.getElementById('contactForm');
   const contactFeedback = document.getElementById('contactFeedback');
@@ -1778,8 +1823,9 @@
         const data = result.data;
 
         if (!result.ok || !data.ok) {
+          const firstErr = data.errors ? Object.values(data.errors).flat()[0] : null;
           if (profileEditFeedback) {
-            profileEditFeedback.textContent = data.message || 'No se pudo actualizar el perfil.';
+            profileEditFeedback.textContent = firstErr || data.message || 'No se pudo actualizar el perfil.';
             profileEditFeedback.className = 'contact-form-feedback is-error';
           }
           return;
@@ -1787,16 +1833,18 @@
 
         const prof = data.profile || {};
         const nameEl = document.getElementById('profileDisplayName');
+        const emailEl = document.getElementById('profileDisplayEmail');
         const compEl = document.getElementById('profileDisplayCompany');
+        const docLabelEl = document.getElementById('profileDisplayDocLabel');
         const nitEl = document.getElementById('profileDisplayNit');
         const phoneEl = document.getElementById('profileDisplayPhone');
-        const cityEl = document.getElementById('profileDisplayCity');
 
         if (nameEl && prof.name) nameEl.textContent = prof.name;
-        if (compEl) compEl.textContent = prof.company || 'Profesional Independiente';
-        if (nitEl) nitEl.textContent = prof.nit || 'Sin registrar';
-        if (phoneEl) phoneEl.textContent = prof.phone || '+591 76767729';
-        if (cityEl) cityEl.textContent = prof.city || 'Bolivia';
+        if (emailEl && prof.email) emailEl.textContent = prof.email;
+        if (compEl) compEl.textContent = prof.razon_social || prof.name || 'Particular';
+        if (docLabelEl && prof.doc_type_label) docLabelEl.textContent = 'Documento (' + prof.doc_type_label + ')';
+        if (nitEl) nitEl.textContent = prof.nit_display || 'Sin registrar';
+        if (phoneEl) phoneEl.textContent = prof.phone_display || 'Sin registrar';
 
         if (profileEditFeedback) {
           profileEditFeedback.textContent = data.message;
@@ -2637,14 +2685,18 @@
         const lEl = document.getElementById('chkLastName');
         const eEl = document.getElementById('chkEmail');
         const pEl = document.getElementById('chkPhone');
+        const dtEl = document.getElementById('chkDocType');
         const nEl = document.getElementById('chkDocNumber');
+        const dcEl = document.getElementById('chkDocComplement');
         const cEl = document.getElementById('chkCompany');
 
-        if (fEl && !fEl.value) fEl.value = parts[0] || '';
-        if (lEl && !lEl.value) lEl.value = parts.slice(1).join(' ') || '';
+        if (fEl && !fEl.value) fEl.value = user.first_name || parts[0] || '';
+        if (lEl && !lEl.value) lEl.value = user.last_name || parts.slice(1).join(' ') || '';
         if (eEl && !eEl.value) eEl.value = user.email || '';
         if (pEl && !pEl.value && user.phone) pEl.value = user.phone;
+        if (dtEl && user.doc_type) dtEl.value = String(user.doc_type);
         if (nEl && !nEl.value && user.nit) nEl.value = user.nit;
+        if (dcEl && !dcEl.value && user.doc_complement) dcEl.value = user.doc_complement;
         if (cEl && !cEl.value) cEl.value = user.company || user.name || '';
 
         // Refrescar cabecera de usuario sin perder progreso

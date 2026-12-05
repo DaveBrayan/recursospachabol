@@ -124,6 +124,7 @@ class RecursosPagesTest extends TestCase
     public function test_auth_modal_register_logout_and_login_work(): void
     {
         $register = $this->postJson('/api/auth/register', [
+            'username' => 'laura.rojas',
             'name' => 'Ing. Laura Rojas',
             'email' => 'laura@pachabol.com',
             'password' => 'secreto123',
@@ -131,13 +132,31 @@ class RecursosPagesTest extends TestCase
         ]);
         $register->assertStatus(201)
             ->assertJson(['ok' => true])
+            ->assertJsonPath('user.username', 'laura.rojas')
             ->assertJsonPath('user.email', 'laura@pachabol.com');
+
+        // Rechazar usuario similar y correo duplicado
+        $this->postJson('/api/auth/register', [
+            'username' => 'Laura_Rojas',
+            'name' => 'Otra Laura',
+            'email' => 'laura2@pachabol.com',
+            'password' => 'secreto123',
+            'password_confirmation' => 'secreto123',
+        ])->assertStatus(422)->assertJsonValidationErrors(['username']);
 
         $this->assertAuthenticated();
 
         $logout = $this->postJson('/api/auth/logout');
         $logout->assertStatus(200)->assertJson(['ok' => true]);
         $this->assertGuest();
+
+        // Como invitado verificando disponibilidad antes de crear cuenta
+        $this->postJson('/api/auth/check-availability', [
+            'username' => 'Laura-Rojas',
+            'email' => 'laura@pachabol.com',
+        ])->assertStatus(200)
+            ->assertJsonPath('username_available', false)
+            ->assertJsonPath('email_available', false);
 
         $badLogin = $this->postJson('/api/auth/login', [
             'email' => 'laura@pachabol.com',
@@ -218,12 +237,20 @@ class RecursosPagesTest extends TestCase
         $guestPage->assertRedirect(route('home'));
 
         // Solo perfiles creados acceden a Mi Perfil
+        $otherUser = \App\Models\User::factory()->create([
+            'username' => 'otro.usuario',
+            'email' => 'otro@pachabol.com',
+        ]);
         $user = \App\Models\User::factory()->create([
             'name' => 'Ing. Sofía Vargas',
+            'username' => 'sofia.vargas',
+            'first_name' => 'Sofía',
+            'last_name' => 'Vargas',
             'email' => 'sofia@pachabol.com',
             'company' => 'Ingeniería Andina SRL',
             'nit' => '98765432',
-            'city' => 'Cochabamba, Bolivia',
+            'doc_type' => '5',
+            'doc_complement' => 'LP',
         ]);
         app(\App\Services\CatalogoRecursosService::class)->seedDemoOrdersForUser($user);
 
@@ -232,9 +259,12 @@ class RecursosPagesTest extends TestCase
         $authPage = $this->get('/mi-perfil');
         $authPage->assertStatus(200)
             ->assertSee('Ing. Sofía Vargas')
+            ->assertSee('sofia.vargas')
             ->assertSee('Ingeniería Andina SRL')
             ->assertSee('Comprador Verificado')
             ->assertSee('Recibos')
+            ->assertDontSee('Empresa / Institución')
+            ->assertDontSee('id="profCity"', false)
             ->assertDontSee('Total en Compras')
             ->assertDontSee('Facturas y Recibos')
             ->assertSee('profile-resources-list')
@@ -260,16 +290,43 @@ class RecursosPagesTest extends TestCase
             ->assertDontSee('carlos@pachabol.com')
             ->assertDontSee('Vista Previa de Comprador');
 
-        $update = $this->postJson('/api/perfil/actualizar', [
-            'name' => 'Ing. Sofía Vargas Actualizada',
-            'company' => 'Ingeniería Bolivia SRL',
+        // No puede cambiar el usuario
+        $this->postJson('/api/perfil/actualizar', [
+            'username' => 'hacked.user',
+            'first_name' => 'Sofía',
+            'last_name' => 'Vargas',
+            'email' => 'sofia@pachabol.com',
+            'doc_type' => '5',
             'nit' => '99887766',
+            'razon_social' => 'Ingeniería Bolivia SRL',
+        ])->assertStatus(422)->assertJsonValidationErrors(['username']);
+
+        // No puede usar un correo que pertenece a otro usuario
+        $this->postJson('/api/perfil/actualizar', [
+            'first_name' => 'Sofía',
+            'last_name' => 'Vargas',
+            'email' => $otherUser->email,
+            'doc_type' => '5',
+            'nit' => '99887766',
+            'razon_social' => 'Ingeniería Bolivia SRL',
+        ])->assertStatus(422)->assertJsonValidationErrors(['email']);
+
+        // Sí puede cambiar a un correo libre y actualizar los campos del checkout
+        $update = $this->postJson('/api/perfil/actualizar', [
+            'first_name' => 'Sofía',
+            'last_name' => 'Vargas Actualizada',
+            'email' => 'sofia.nueva@pachabol.com',
+            'doc_type' => '5',
+            'nit' => '99887766',
+            'doc_complement' => 'CB',
             'phone' => '+591 70001122',
-            'city' => 'Cochabamba, Bolivia',
+            'razon_social' => 'Ingeniería Bolivia SRL',
         ]);
         $update->assertStatus(200)
             ->assertJson(['ok' => true])
-            ->assertJsonPath('profile.company', 'Ingeniería Bolivia SRL');
+            ->assertJsonPath('profile.email', 'sofia.nueva@pachabol.com')
+            ->assertJsonPath('profile.username', 'sofia.vargas')
+            ->assertJsonPath('profile.razon_social', 'Ingeniería Bolivia SRL');
 
         $download = $this->get('/mi-perfil/descargar/sistema-gerencial-360/sistema-gerencial-360-file-guia');
         $download->assertStatus(200);
@@ -326,6 +383,7 @@ class RecursosPagesTest extends TestCase
 
         // Registrar/autenticar usuario para publicar aporte desde Mi Perfil
         $this->postJson('/api/auth/register', [
+            'username' => 'mariela.quispe',
             'name' => 'Mariela Quispe',
             'email' => 'mariela@pachabol.com',
             'password' => 'secreto123',

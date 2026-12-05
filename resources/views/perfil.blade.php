@@ -23,12 +23,16 @@
                 <i data-lucide="badge-check" aria-hidden="true"></i>
                 <span>Comprador Verificado</span>
               </span>
+              <span class="profile-username-badge" id="profileDisplayUsernameBadge">
+                <i data-lucide="at-sign" aria-hidden="true"></i>
+                <span>{{ $profile['username'] }}</span>
+              </span>
               <span class="profile-member-since">Miembro desde {{ $profile['member_since'] }}</span>
             </div>
             <h1 id="profileDisplayName">{{ $profile['name'] }}</h1>
             <p class="profile-email-line">
               <i data-lucide="mail" aria-hidden="true"></i>
-              <span>{{ $profile['email'] }}</span>
+              <span id="profileDisplayEmail">{{ $profile['email'] }}</span>
             </p>
           </div>
           @auth
@@ -47,31 +51,31 @@
 
         <div class="profile-details-chips">
           <div class="profile-detail-chip">
-            <i data-lucide="building-2" aria-hidden="true"></i>
+            <i data-lucide="at-sign" aria-hidden="true"></i>
             <div>
-              <small>Empresa / Institución</small>
-              <strong id="profileDisplayCompany">{{ $profile['company'] }}</strong>
+              <small>Usuario (Fijo)</small>
+              <strong id="profileDisplayUsername">{{ $profile['username'] }}</strong>
+            </div>
+          </div>
+          <div class="profile-detail-chip">
+            <i data-lucide="file-badge-2" aria-hidden="true"></i>
+            <div>
+              <small>Razón Social / Titular</small>
+              <strong id="profileDisplayCompany">{{ $profile['razon_social'] }}</strong>
             </div>
           </div>
           <div class="profile-detail-chip">
             <i data-lucide="file-text" aria-hidden="true"></i>
             <div>
-              <small>NIT / CI Facturación</small>
-              <strong id="profileDisplayNit">{{ $profile['nit'] }}</strong>
+              <small id="profileDisplayDocLabel">Documento ({{ $profile['doc_type_label'] }})</small>
+              <strong id="profileDisplayNit">{{ $profile['nit_display'] }}</strong>
             </div>
           </div>
           <div class="profile-detail-chip">
             <i data-lucide="phone" aria-hidden="true"></i>
             <div>
               <small>Teléfono / WhatsApp</small>
-              <strong id="profileDisplayPhone">{{ $profile['phone'] }}</strong>
-            </div>
-          </div>
-          <div class="profile-detail-chip">
-            <i data-lucide="map-pin" aria-hidden="true"></i>
-            <div>
-              <small>Ciudad</small>
-              <strong id="profileDisplayCity">{{ $profile['city'] }}</strong>
+              <strong id="profileDisplayPhone">{{ $profile['phone_display'] }}</strong>
             </div>
           </div>
         </div>
@@ -117,28 +121,55 @@
             <form id="profileEditForm" action="{{ route('api.perfil.actualizar') }}" class="profile-edit-form" novalidate>
               <div class="form-row-2">
                 <div class="form-field">
-                  <label for="profName">Nombre completo</label>
-                  <input type="text" id="profName" name="name" value="{{ $profile['name'] }}" required>
+                  <label for="profUsername">Usuario <small>(no se puede cambiar)</small></label>
+                  <input type="text" id="profUsername" class="input-readonly" value="{{ $profile['username'] }}" readonly disabled>
                 </div>
                 <div class="form-field">
-                  <label for="profCompany">Empresa / Institución</label>
-                  <input type="text" id="profCompany" name="company" value="{{ $profile['company'] }}">
-                </div>
-              </div>
-              <div class="form-row-2">
-                <div class="form-field">
-                  <label for="profNit">NIT / CI</label>
-                  <input type="text" id="profNit" name="nit" value="{{ $profile['nit'] === 'Sin registrar' ? '' : $profile['nit'] }}">
-                </div>
-                <div class="form-field">
-                  <label for="profPhone">WhatsApp / Teléfono</label>
-                  <input type="text" id="profPhone" name="phone" value="{{ $profile['phone'] }}">
+                  <label for="profEmail">Correo electrónico *</label>
+                  <input type="email" id="profEmail" name="email" value="{{ $profile['email'] }}" required>
+                  <small class="field-availability is-hidden" id="profEmailStatus"></small>
                 </div>
               </div>
               <div class="form-row-2">
                 <div class="form-field">
-                  <label for="profCity">Ciudad</label>
-                  <input type="text" id="profCity" name="city" value="{{ $profile['city'] }}">
+                  <label for="profFirstName">Nombre(s) *</label>
+                  <input type="text" id="profFirstName" name="first_name" value="{{ $profile['first_name'] }}" required>
+                </div>
+                <div class="form-field">
+                  <label for="profLastName">Apellido(s) *</label>
+                  <input type="text" id="profLastName" name="last_name" value="{{ $profile['last_name'] }}" required>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="profPhone">Teléfono / WhatsApp</label>
+                  <input type="text" id="profPhone" name="phone" value="{{ $profile['phone'] }}" placeholder="+591 7XXXXXXX">
+                </div>
+                <div class="form-field">
+                  <label for="profDocType">Documento *</label>
+                  <select id="profDocType" name="doc_type" required>
+                    <option value="1" {{ $profile['doc_type'] === '1' ? 'selected' : '' }}>CI — Cédula de Identidad</option>
+                    <option value="5" {{ $profile['doc_type'] === '5' ? 'selected' : '' }}>NIT — Tributario</option>
+                    <option value="2" {{ $profile['doc_type'] === '2' ? 'selected' : '' }}>CIX — Extranjero</option>
+                    <option value="3" {{ $profile['doc_type'] === '3' ? 'selected' : '' }}>PAS — Pasaporte</option>
+                    <option value="4" {{ $profile['doc_type'] === '4' ? 'selected' : '' }}>OD — Otro</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="profNit">Número de CI / NIT *</label>
+                  <input type="text" id="profNit" name="nit" value="{{ $profile['nit'] }}" placeholder="Ej. 9210292" required>
+                </div>
+                <div class="form-field">
+                  <label for="profDocComplement">Complemento CI (opcional)</label>
+                  <input type="text" id="profDocComplement" name="doc_complement" value="{{ $profile['doc_complement'] }}" placeholder="Opcional (Ej. LP)">
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="profRazonSocial">Razón Social / Nombre Completo *</label>
+                  <input type="text" id="profRazonSocial" name="razon_social" value="{{ $profile['razon_social'] }}" required>
                 </div>
                 <div class="form-field profile-edit-submit-col">
                   <button type="submit" class="btn btn-primary btn-sm" id="profileSaveBtn">

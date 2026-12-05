@@ -116,10 +116,32 @@ class CheckoutController extends Controller
         $discountBob = round($subtotal * ($couponPct / 100), 2);
         $totalBob = max(0, round($subtotal - $discountBob, 2));
 
-        // Actualizar datos útiles en el perfil del comprador
+        $billingEmail = mb_strtolower(trim($validated['email_cliente']));
+        $emailTakenByOther = \App\Models\User::whereRaw('LOWER(email) = ?', [$billingEmail])
+            ->where('id', '!=', $user->id)
+            ->exists();
+
+        if ($emailTakenByOther) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'El correo electrónico ingresado ya pertenece a otra cuenta registrada. Usa tu correo o uno disponible.',
+                'errors' => [
+                    'email_cliente' => ['Este correo ya está registrado por otro usuario.'],
+                ],
+            ], 422);
+        }
+
+        // Actualizar datos útiles en el perfil del comprador (sincronizado con Mi Perfil)
+        $firstName = trim($validated['nombre_cliente']);
+        $lastName = trim($validated['apellido_cliente']);
         $user->update(array_filter([
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'name' => trim($firstName . ' ' . $lastName),
             'phone' => trim((string) ($validated['telefono'] ?? '')) ?: null,
+            'doc_type' => (string) $validated['codigo_tipo_documento'],
             'nit' => trim((string) $validated['numero_documento']),
+            'doc_complement' => trim((string) ($validated['complemento_documento'] ?? '')) ?: null,
             'company' => trim((string) $validated['razon_social']),
         ], fn($v) => $v !== null));
 

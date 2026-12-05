@@ -7,8 +7,9 @@
 @php
   $fullName = trim((string) ($user->name ?? ''));
   $parts = preg_split('/\s+/', $fullName, 2) ?: [];
-  $defaultFirst = $parts[0] ?? '';
-  $defaultLast = $parts[1] ?? '';
+  $defaultFirst = $user?->first_name ?: ($parts[0] ?? '');
+  $defaultLast = $user?->last_name ?: ($parts[1] ?? '');
+  $defaultDocType = (string) ($user?->doc_type ?: '1');
 @endphp
 
 <!-- MISMO ENCABEZADO QUE TIENDA / MI PERFIL -->
@@ -144,12 +145,18 @@
           <form id="chkRegisterForm" class="checkout-auth-form is-hidden">
             <div class="checkout-form-grid">
               <div class="form-field">
+                <label for="chkRegUsername">Usuario * (único, fijo)</label>
+                <input type="text" id="chkRegUsername" name="username" placeholder="Ej. laura.rojas" required>
+                <small class="field-availability is-hidden" id="chkRegUsernameStatus"></small>
+              </div>
+              <div class="form-field">
                 <label for="chkRegName">Nombre completo *</label>
                 <input type="text" id="chkRegName" name="name" placeholder="Ej. Ing. Laura Rojas" required>
               </div>
               <div class="form-field">
                 <label for="chkRegEmail">Correo electrónico *</label>
                 <input type="email" id="chkRegEmail" name="email" placeholder="nombre@correo.com" required>
+                <small class="field-availability is-hidden" id="chkRegEmailStatus"></small>
               </div>
               <div class="form-field">
                 <label for="chkRegPassword">Contraseña (mín. 6 caracteres) *</label>
@@ -191,6 +198,7 @@
             <div class="form-field">
               <label for="chkEmail">Correo para entrega y factura *</label>
               <input type="email" id="chkEmail" value="{{ $user->email ?? '' }}" placeholder="tu@correo.com" required>
+              <small class="field-availability is-hidden" id="chkBillingEmailStatus"></small>
             </div>
             <div class="form-field">
               <label for="chkPhone">Teléfono / WhatsApp</label>
@@ -202,11 +210,11 @@
             <div class="form-field">
               <label for="chkDocType">Documento *</label>
               <select id="chkDocType">
-                <option value="1" selected>CI — Cédula de Identidad</option>
-                <option value="5">NIT — Tributario</option>
-                <option value="2">CIX — Extranjero</option>
-                <option value="3">PAS — Pasaporte</option>
-                <option value="4">OD — Otro</option>
+                <option value="1" {{ $defaultDocType === '1' ? 'selected' : '' }}>CI — Cédula de Identidad</option>
+                <option value="5" {{ $defaultDocType === '5' ? 'selected' : '' }}>NIT — Tributario</option>
+                <option value="2" {{ $defaultDocType === '2' ? 'selected' : '' }}>CIX — Extranjero</option>
+                <option value="3" {{ $defaultDocType === '3' ? 'selected' : '' }}>PAS — Pasaporte</option>
+                <option value="4" {{ $defaultDocType === '4' ? 'selected' : '' }}>OD — Otro</option>
               </select>
             </div>
             <div class="form-field">
@@ -215,7 +223,7 @@
             </div>
             <div class="form-field">
               <label for="chkDocComplement">Complemento CI</label>
-              <input type="text" id="chkDocComplement" placeholder="Opcional (Ej. LP)">
+              <input type="text" id="chkDocComplement" value="{{ $user->doc_complement ?? '' }}" placeholder="Opcional (Ej. LP)">
             </div>
           </div>
 

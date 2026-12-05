@@ -85,7 +85,16 @@
       {{-- MODALIDAD 2: CREAR CUENTA --}}
       <form id="authRegisterForm" class="auth-form is-hidden" action="{{ route('api.auth.register') }}" novalidate>
         <div class="form-field">
-          <label for="regName">Nombre completo</label>
+          <label for="regUsername">Usuario * <small>(único, no se puede cambiar luego)</small></label>
+          <div class="input-icon-wrap">
+            <i data-lucide="at-sign" aria-hidden="true"></i>
+            <input type="text" id="regUsername" name="username" placeholder="Ej. laura.rojas" required autocomplete="username">
+          </div>
+          <small class="field-availability is-hidden" id="regUsernameStatus"></small>
+        </div>
+
+        <div class="form-field">
+          <label for="regName">Nombre completo *</label>
           <div class="input-icon-wrap">
             <i data-lucide="user" aria-hidden="true"></i>
             <input type="text" id="regName" name="name" placeholder="Ej. Ing. Laura Rojas" required autocomplete="name">
@@ -93,11 +102,12 @@
         </div>
 
         <div class="form-field">
-          <label for="regEmail">Correo electrónico</label>
+          <label for="regEmail">Correo electrónico *</label>
           <div class="input-icon-wrap">
             <i data-lucide="mail" aria-hidden="true"></i>
             <input type="email" id="regEmail" name="email" placeholder="nombre@correo.com" required autocomplete="email">
           </div>
+          <small class="field-availability is-hidden" id="regEmailStatus"></small>
         </div>
 
         <div class="form-field">

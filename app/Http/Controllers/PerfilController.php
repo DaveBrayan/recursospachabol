@@ -35,13 +35,33 @@ class PerfilController extends Controller
         $isGuestPreview = false;
 
         $orders = $user->orders()->with('items')->get();
+        $fullNameParts = preg_split('/\s+/', trim((string) $user->name), 2) ?: [];
+        $firstName = $user->first_name ?: ($fullNameParts[0] ?? '');
+        $lastName = $user->last_name ?: ($fullNameParts[1] ?? '');
+        $docTypeCode = (string) ($user->doc_type ?: '1');
+        $docLabels = [
+            '1' => 'CI',
+            '5' => 'NIT',
+            '2' => 'CIX',
+            '3' => 'PAS',
+            '4' => 'OD',
+        ];
+        $docTypeLabel = $docLabels[$docTypeCode] ?? 'CI';
+
         $profile = [
             'name' => $user->name,
+            'username' => $user->username ?: '—',
+            'first_name' => $firstName,
+            'last_name' => $lastName,
             'email' => $user->email,
-            'phone' => $user->phone ?: '+591 76767729',
-            'company' => $user->company ?: 'Profesional Independiente',
-            'nit' => $user->nit ?: 'Sin registrar',
-            'city' => $user->city ?: 'Bolivia',
+            'phone' => $user->phone ?: '',
+            'phone_display' => $user->phone ?: 'Sin registrar',
+            'razon_social' => $user->company ?: $user->name,
+            'doc_type' => $docTypeCode,
+            'doc_type_label' => $docTypeLabel,
+            'nit' => $user->nit ?: '',
+            'nit_display' => $user->nit ? ($user->nit . ($user->doc_complement ? '-' . $user->doc_complement : '')) : 'Sin registrar',
+            'doc_complement' => $user->doc_complement ?: '',
             'member_since' => $user->created_at?->format('d/m/Y') ?? date('d/m/Y'),
         ];
 
@@ -289,28 +309,88 @@ class PerfilController extends Controller
             return response()->json(['ok' => false, 'message' => 'Inicia sesión para guardar los cambios de tu perfil.'], 401);
         }
 
+        if ($request->has('username')) {
+            $reqUsername = mb_strtolower(trim((string) $request->input('username')));
+            if ($reqUsername !== '' && $reqUsername !== mb_strtolower((string) $user->username)) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'El nombre de usuario no se puede modificar.',
+                    'errors' => ['username' => ['El nombre de usuario no se puede modificar.']],
+                ], 422);
+            }
+        }
+
         $validated = $request->validate([
-            'name' => ['required', 'string', 'min:2', 'max:120'],
+            'first_name' => ['required', 'string', 'min:2', 'max:100'],
+            'last_name' => ['nullable', 'string', 'max:100'],
+            'email' => ['required', 'email', 'max:190'],
             'phone' => ['nullable', 'string', 'max:40'],
-            'company' => ['nullable', 'string', 'max:140'],
+            'doc_type' => ['required', 'string', 'in:1,2,3,4,5'],
             'nit' => ['nullable', 'string', 'max:40'],
-            'city' => ['nullable', 'string', 'max:100'],
+            'doc_complement' => ['nullable', 'string', 'max:20'],
+            'razon_social' => ['required', 'string', 'min:2', 'max:140'],
         ], [
-            'name.required' => 'Tu nombre completo es obligatorio.',
+            'first_name.required' => 'Ingresa tu nombre(s).',
+            'email.required' => 'El correo electrónico es obligatorio.',
+            'email.email' => 'Ingresa un correo electrónico válido.',
+            'doc_type.required' => 'Selecciona el tipo de documento.',
+            'razon_social.required' => 'La Razón Social / Nombre Completo es obligatoria.',
         ]);
 
-        $user->update($validated);
+        $emailLower = mb_strtolower(trim($validated['email']));
+        $emailTaken = User::whereRaw('LOWER(email) = ?', [$emailLower])
+            ->where('id', '!=', $user->id)
+            ->exists();
+
+        if ($emailTaken) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Este correo electrónico ya está registrado por otro usuario.',
+                'errors' => ['email' => ['Este correo electrónico ya está en uso por otra cuenta.']],
+            ], 422);
+        }
+
+        $firstName = trim($validated['first_name']);
+        $lastName = trim((string) ($validated['last_name'] ?? ''));
+        $fullName = trim($firstName . ' ' . $lastName);
+        $docType = (string) $validated['doc_type'];
+        $nit = trim((string) ($validated['nit'] ?? ''));
+        $docComplement = trim((string) ($validated['doc_complement'] ?? ''));
+        $razonSocial = trim($validated['razon_social']);
+        $phone = trim((string) ($validated['phone'] ?? ''));
+
+        $user->update([
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'name' => $fullName,
+            'email' => $emailLower,
+            'phone' => $phone ?: null,
+            'doc_type' => $docType,
+            'nit' => $nit ?: null,
+            'doc_complement' => $docComplement ?: null,
+            'company' => $razonSocial,
+        ]);
+
+        $docLabels = ['1' => 'CI', '5' => 'NIT', '2' => 'CIX', '3' => 'PAS', '4' => 'OD'];
+        $docLabel = $docLabels[$docType] ?? 'CI';
 
         return response()->json([
             'ok' => true,
             'message' => 'Datos del perfil actualizados correctamente.',
             'profile' => [
                 'name' => $user->name,
+                'username' => $user->username ?: '—',
+                'first_name' => $firstName,
+                'last_name' => $lastName,
                 'email' => $user->email,
-                'phone' => $user->phone ?: '',
-                'company' => $user->company ?: '',
-                'nit' => $user->nit ?: '',
-                'city' => $user->city ?: '',
+                'phone' => $phone,
+                'phone_display' => $phone ?: 'Sin registrar',
+                'doc_type' => $docType,
+                'doc_type_label' => $docLabel,
+                'nit' => $nit,
+                'doc_complement' => $docComplement,
+                'nit_display' => $nit ? ($nit . ($docComplement ? '-' . $docComplement : '')) : 'Sin registrar',
+                'razon_social' => $razonSocial,
             ],
         ]);
     }

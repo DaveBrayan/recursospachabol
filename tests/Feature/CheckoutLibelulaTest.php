@@ -53,13 +53,27 @@ class CheckoutLibelulaTest extends TestCase
         ]);
         $guestAttempt->assertStatus(401)->assertJson(['require_auth' => true]);
 
+        $otherUser = User::factory()->create(['email' => 'ocupado@pachabol.com']);
+
         $register = $this->postJson('/api/auth/register', [
+            'username' => 'ana.perez',
             'name' => 'Ing. Ana Perez',
             'email' => 'ana@pachabol.com',
             'password' => 'secret123',
             'password_confirmation' => 'secret123',
         ]);
         $register->assertStatus(201)->assertJsonStructure(['csrf_token', 'user']);
+
+        // En Checkout debe rechazar un correo que pertenece a otro usuario registrado
+        $this->postJson('/api/checkout/libelula/registrar', [
+            'nombre_cliente' => 'Ana',
+            'apellido_cliente' => 'Perez',
+            'email_cliente' => $otherUser->email,
+            'codigo_tipo_documento' => '1',
+            'numero_documento' => '4829103',
+            'razon_social' => 'Ana Perez SRL',
+            'items' => [['slug' => 'sistema-gerencial-360']],
+        ])->assertStatus(422)->assertJsonValidationErrors(['email_cliente']);
 
         Http::fake([
             'https://api.libelula.bo/rest/deuda/registrar' => Http::response([
