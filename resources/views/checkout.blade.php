@@ -145,8 +145,8 @@
           <form id="chkRegisterForm" class="checkout-auth-form is-hidden">
             <div class="checkout-form-grid">
               <div class="form-field">
-                <label for="chkRegUsername">Usuario * (único, fijo)</label>
-                <input type="text" id="chkRegUsername" name="username" placeholder="Ej. laura.rojas" required>
+                <label for="chkRegUsername">Usuario *</label>
+                <input type="text" id="chkRegUsername" name="username" placeholder="Ej. laura.rojas" required pattern="[^\s]+">
                 <small class="field-availability is-hidden" id="chkRegUsernameStatus"></small>
               </div>
               <div class="form-field">
@@ -160,11 +160,23 @@
               </div>
               <div class="form-field">
                 <label for="chkRegPassword">Contraseña (mín. 6 caracteres) *</label>
-                <input type="password" id="chkRegPassword" name="password" placeholder="Mínimo 6 caracteres" required>
+                <div class="input-icon-wrap">
+                  <i data-lucide="lock" aria-hidden="true"></i>
+                  <input type="password" id="chkRegPassword" name="password" placeholder="Mínimo 6 caracteres" required>
+                  <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="chkRegPassword" aria-label="Mostrar u ocultar contraseña">
+                    <i data-lucide="eye" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
               <div class="form-field">
                 <label for="chkRegPasswordConfirm">Confirmar contraseña *</label>
-                <input type="password" id="chkRegPasswordConfirm" name="password_confirmation" placeholder="Repite tu contraseña" required>
+                <div class="input-icon-wrap">
+                  <i data-lucide="shield-check" aria-hidden="true"></i>
+                  <input type="password" id="chkRegPasswordConfirm" name="password_confirmation" placeholder="Repite tu contraseña" required>
+                  <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="chkRegPasswordConfirm" aria-label="Mostrar u ocultar confirmación de contraseña">
+                    <i data-lucide="eye" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
             </div>
             <button type="submit" class="btn btn-primary btn-md" id="chkRegisterSubmitBtn">

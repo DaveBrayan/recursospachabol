@@ -85,10 +85,10 @@
       {{-- MODALIDAD 2: CREAR CUENTA --}}
       <form id="authRegisterForm" class="auth-form is-hidden" action="{{ route('api.auth.register') }}" novalidate>
         <div class="form-field">
-          <label for="regUsername">Usuario * <small>(único, no se puede cambiar luego)</small></label>
+          <label for="regUsername">Usuario *</label>
           <div class="input-icon-wrap">
             <i data-lucide="at-sign" aria-hidden="true"></i>
-            <input type="text" id="regUsername" name="username" placeholder="Ej. laura.rojas" required autocomplete="username">
+            <input type="text" id="regUsername" name="username" placeholder="Ej. laura.rojas" required autocomplete="username" pattern="[^\s]+">
           </div>
           <small class="field-availability is-hidden" id="regUsernameStatus"></small>
         </div>
@@ -126,6 +126,9 @@
           <div class="input-icon-wrap">
             <i data-lucide="shield-check" aria-hidden="true"></i>
             <input type="password" id="regPasswordConfirm" name="password_confirmation" placeholder="Repite tu contraseña" required autocomplete="new-password">
+            <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="regPasswordConfirm" aria-label="Mostrar u ocultar confirmación de contraseña">
+              <i data-lucide="eye" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
 

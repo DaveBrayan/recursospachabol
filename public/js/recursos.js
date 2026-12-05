@@ -1718,7 +1718,17 @@
       } catch (e) {}
     }
 
+    if (fieldKey === 'username') {
+      input.addEventListener('keydown', function (e) {
+        if (e.key === ' ') e.preventDefault();
+      });
+    }
+
     input.addEventListener('input', function () {
+      if (fieldKey === 'username') {
+        const cleaned = input.value.replace(/\s+/g, '');
+        if (input.value !== cleaned) input.value = cleaned;
+      }
       clearTimeout(timer);
       timer = setTimeout(runCheck, 350);
     });
