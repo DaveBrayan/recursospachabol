@@ -49,10 +49,10 @@
       {{-- MODALIDAD 1: LOGIN --}}
       <form id="authLoginForm" class="auth-form" action="{{ route('api.auth.login') }}" novalidate>
         <div class="form-field">
-          <label for="loginEmail">Correo electrónico</label>
+          <label for="loginEmail">Usuario o correo electrónico</label>
           <div class="input-icon-wrap">
-            <i data-lucide="mail" aria-hidden="true"></i>
-            <input type="email" id="loginEmail" name="email" placeholder="nombre@correo.com" required autocomplete="email">
+            <i data-lucide="user-check" aria-hidden="true"></i>
+            <input type="text" id="loginEmail" name="email" placeholder="usuario o nombre@correo.com" required autocomplete="username">
           </div>
         </div>
 
@@ -67,10 +67,15 @@
           </div>
         </div>
 
-        <label class="auth-remember">
-          <input type="checkbox" name="remember" value="1" checked>
-          <span>Mantener mi sesión iniciada</span>
-        </label>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <label class="auth-remember" style="margin:0;">
+            <input type="checkbox" name="remember" value="1" checked>
+            <span>Mantener mi sesión iniciada</span>
+          </label>
+          <button type="button" class="auth-switch-link" id="openForgotPassBtn" data-switch-auth="forgot" style="font-size:12.5px;">
+            ¿Olvidaste tu contraseña?
+          </button>
+        </div>
 
         <x-button type="submit" variant="primary" size="lg" class="btn-block" id="authLoginSubmit" icon="log-in">
           Iniciar Sesión
@@ -88,7 +93,15 @@
           <label for="regUsername">Usuario *</label>
           <div class="input-icon-wrap">
             <i data-lucide="at-sign" aria-hidden="true"></i>
-            <input type="text" id="regUsername" name="username" placeholder="Ej. laura.rojas" required autocomplete="username" pattern="[^\s]+">
+            <input type="text"
+                   id="regUsername"
+                   name="username"
+                   placeholder="Ej. laura.rojas"
+                   required
+                   autocomplete="username"
+                   pattern="[A-Za-z0-9._-]+"
+                   onkeydown="if(event.key===' '||event.code==='Space'||event.keyCode===32){event.preventDefault();return false;}"
+                   oninput="this.value=this.value.replace(/[^a-zA-Z0-9._-]/g,'');">
           </div>
           <small class="field-availability is-hidden" id="regUsernameStatus"></small>
         </div>
@@ -140,6 +153,55 @@
           ¿Ya tienes una cuenta?
           <button type="button" class="auth-switch-link" data-switch-auth="login">Inicia sesión aquí</button>
         </p>
+      </form>
+
+      {{-- MODALIDAD 3: OLVIDÉ MI CONTRASEÑA --}}
+      <form id="authForgotForm" class="auth-form is-hidden" action="{{ route('api.auth.forgot') }}" novalidate>
+        <div class="form-field">
+          <label for="forgotEmail">Correo electrónico de tu cuenta *</label>
+          <div class="input-icon-wrap">
+            <i data-lucide="mail" aria-hidden="true"></i>
+            <input type="email" id="forgotEmail" name="email" placeholder="nombre@correo.com" required autocomplete="email">
+          </div>
+        </div>
+
+        <x-button type="submit" variant="primary" size="lg" class="btn-block" id="authForgotSubmit" icon="send">
+          Verificar y Enviar Enlace
+        </x-button>
+
+        <p class="auth-switch-hint">
+          ¿Recordaste tu clave?
+          <button type="button" class="auth-switch-link" data-switch-auth="login">Volver a Iniciar Sesión</button>
+        </p>
+      </form>
+
+      {{-- MODALIDAD 4: CAMBIO OBLIGATORIO DE CONTRASEÑA PROVISIONAL --}}
+      <form id="authForcePassForm" class="auth-form is-hidden" action="{{ route('api.auth.force-password') }}" novalidate>
+        <div class="form-field">
+          <label for="forcePassNew">Nueva contraseña personal (mín. 6 caracteres) *</label>
+          <div class="input-icon-wrap">
+            <i data-lucide="lock" aria-hidden="true"></i>
+            <input type="password" id="forcePassNew" name="password" placeholder="Mínimo 6 caracteres" required autocomplete="new-password">
+            <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="forcePassNew" aria-label="Mostrar u ocultar contraseña">
+              <i data-lucide="eye" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="forcePassConfirm">Confirmar nueva contraseña *</label>
+          <div class="input-icon-wrap">
+            <i data-lucide="shield-check" aria-hidden="true"></i>
+            <input type="password" id="forcePassConfirm" name="password_confirmation" placeholder="Repite tu contraseña" required autocomplete="new-password">
+            <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="forcePassConfirm" aria-label="Mostrar u ocultar confirmación">
+              <i data-lucide="eye" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <x-button type="submit" variant="primary" size="lg" class="btn-block" id="authForcePassSubmit" icon="check-circle-2">
+          Guardar y Continuar
+        </x-button>
       </form>
     </div>
   </div>

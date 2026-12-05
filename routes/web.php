@@ -31,12 +31,17 @@ Route::get('/api/recursos/buscar', [RecursoController::class, 'buscar'])->name('
 Route::post('/api/cupon/validar', [RecursoController::class, 'validarCupon'])->name('api.cupon.validar');
 Route::post('/api/contactos/enviar', [RecursoController::class, 'enviarContacto'])->name('api.contactos.enviar');
 Route::post('/api/perfil/actualizar', [PerfilController::class, 'updateProfile'])->name('api.perfil.actualizar');
+Route::post('/api/perfil/password', [PerfilController::class, 'updatePassword'])->name('api.perfil.password');
 Route::post('/api/perfil/aportes', [PerfilController::class, 'storeCommunityContribution'])->name('api.perfil.aportes.store');
 Route::delete('/api/perfil/aportes/{id}', [PerfilController::class, 'destroyCommunityContribution'])->name('api.perfil.aportes.destroy');
 
 Route::post('/api/auth/login', [AuthModalController::class, 'login'])->name('api.auth.login');
 Route::post('/api/auth/register', [AuthModalController::class, 'register'])->name('api.auth.register');
 Route::post('/api/auth/check-availability', [AuthModalController::class, 'checkAvailability'])->name('api.auth.check');
+Route::post('/api/auth/force-change-password', [AuthModalController::class, 'forceChangePassword'])->name('api.auth.force-password');
+Route::post('/api/auth/forgot-password', [AuthModalController::class, 'forgotPassword'])->name('api.auth.forgot');
+Route::get('/restablecer-contrasena/{token}', [AuthModalController::class, 'showResetForm'])->name('password.reset.form');
+Route::post('/api/auth/reset-password', [AuthModalController::class, 'resetPassword'])->name('api.auth.reset');
 Route::post('/api/auth/logout', [AuthModalController::class, 'logout'])->name('api.auth.logout');
 
 Route::get('/detalle/{slug?}', [RecursoController::class, 'detalle'])->name('detalle');

@@ -3,46 +3,57 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\RecursosMailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\View\View;
 
 class AuthModalController extends Controller
 {
     /**
-     * Inicia sesión mediante el modal AJAX.
+     * Inicia sesión mediante el modal AJAX usando correo electrónico o usuario.
      */
     public function login(Request $request): JsonResponse
     {
         $credentials = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'string', 'max:190'],
             'password' => ['required', 'string'],
         ], [
-            'email.required' => 'Ingresa tu correo electrónico.',
-            'email.email' => 'El formato del correo no es válido.',
+            'email.required' => 'Ingresa tu usuario o correo electrónico.',
             'password.required' => 'Ingresa tu contraseña.',
         ]);
 
-        $remember = (bool) $request->boolean('remember', true);
+        $identity = mb_strtolower(trim($credentials['email']));
+        $user = filter_var($identity, FILTER_VALIDATE_EMAIL)
+            ? User::whereRaw('LOWER(email) = ?', [$identity])->first()
+            : User::whereRaw('LOWER(username) = ?', [$identity])->first();
 
-        if (!Auth::attempt($credentials, $remember)) {
+        if (!$user || !Hash::check($credentials['password'], (string) $user->password)) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Correo o contraseña incorrectos.',
+                'message' => 'Usuario, correo o contraseña incorrectos.',
                 'errors' => [
                     'email' => ['Las credenciales ingresadas no coinciden.'],
                 ],
             ], 422);
         }
 
+        $remember = (bool) $request->boolean('remember', true);
+        Auth::login($user, $remember);
         $request->session()->regenerate();
-        $user = Auth::user();
+
+        $mustChange = (bool) $user->must_change_password;
 
         return response()->json([
             'ok' => true,
-            'message' => '¡Bienvenido de nuevo, ' . $user->name . '!',
+            'must_change_password' => $mustChange,
+            'message' => $mustChange
+                ? 'Ingresaste con una contraseña provisional. Por seguridad debes cambiarla antes de continuar.'
+                : '¡Bienvenido de nuevo, ' . $user->name . '!',
             'csrf_token' => csrf_token(),
             'user' => $this->serializeUser($user),
         ]);
@@ -206,6 +217,155 @@ class AuthModalController extends Controller
             'csrf_token' => csrf_token(),
             'user' => $this->serializeUser($user),
         ], 201);
+    }
+
+    /**
+     * Obliga a actualizar la contraseña cuando el usuario inicia sesión con una clave provisional.
+     */
+    public function forceChangePassword(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json(['ok' => false, 'message' => 'Sesión no iniciada.'], 401);
+        }
+
+        $validated = $request->validate([
+            'password' => ['required', 'confirmed', Password::min(6)],
+        ], [
+            'password.required' => 'Ingresa tu nueva contraseña.',
+            'password.min' => 'La nueva contraseña debe tener al menos 6 caracteres.',
+            'password.confirmed' => 'Las contraseñas no coinciden.',
+        ]);
+
+        $user->update([
+            'password' => Hash::make($validated['password']),
+            'must_change_password' => false,
+            'reset_token' => null,
+            'reset_token_expires_at' => null,
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'message' => '¡Contraseña actualizada correctamente! Ya puedes acceder a tu cuenta.',
+            'user' => $this->serializeUser($user),
+        ]);
+    }
+
+    /**
+     * Verifica el correo del perfil y envía enlace de restablecimiento desde Notificaciones Pachabol.
+     */
+    public function forgotPassword(Request $request, RecursosMailService $mailService): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => ['required', 'email', 'max:190'],
+        ], [
+            'email.required' => 'Ingresa tu correo electrónico.',
+            'email.email' => 'Ingresa un correo electrónico válido.',
+        ]);
+
+        $emailLower = mb_strtolower(trim($validated['email']));
+        $user = User::whereRaw('LOWER(email) = ?', [$emailLower])->first();
+
+        if (!$user) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'No encontramos ninguna cuenta registrada con ese correo electrónico.',
+                'errors' => ['email' => ['Correo no encontrado en nuestros registros.']],
+            ], 422);
+        }
+
+        $token = Str::random(48);
+        $user->update([
+            'reset_token' => hash('sha256', $token),
+            'reset_token_expires_at' => now()->addHours(2),
+        ]);
+
+        $resetUrl = route('password.reset.form', [
+            'token' => $token,
+            'email' => $user->email,
+        ]);
+
+        $sent = $mailService->sendPasswordResetLink($user, $resetUrl);
+        if (!$sent && !app()->runningUnitTests()) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Perfil verificado, pero no pudimos enviar el correo en este momento. Verifica el SMTP en Notificaciones Pachabol.',
+            ], 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'message' => '¡Perfil verificado! Te enviamos un enlace a ' . $user->email . ' desde Notificaciones Pachabol para restablecer tu contraseña.',
+        ]);
+    }
+
+    /**
+     * Pantalla pública para restablecer contraseña desde el enlace enviado al correo.
+     */
+    public function showResetForm(Request $request, string $token): View
+    {
+        $email = mb_strtolower(trim((string) $request->query('email', '')));
+        $hashed = hash('sha256', $token);
+
+        $user = ($email !== '')
+            ? User::whereRaw('LOWER(email) = ?', [$email])->where('reset_token', $hashed)->first()
+            : User::where('reset_token', $hashed)->first();
+
+        $valid = $user !== null
+            && $user->reset_token_expires_at !== null
+            && $user->reset_token_expires_at->isFuture();
+
+        return view('reset-password', [
+            'token' => $token,
+            'email' => $user?->email ?? $email,
+            'valid' => $valid,
+        ]);
+    }
+
+    /**
+     * Guarda la nueva contraseña desde el enlace de recuperación.
+     */
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'token' => ['required', 'string'],
+            'email' => ['required', 'email', 'max:190'],
+            'password' => ['required', 'confirmed', Password::min(6)],
+        ], [
+            'password.required' => 'Ingresa tu nueva contraseña.',
+            'password.min' => 'La contraseña debe tener al menos 6 caracteres.',
+            'password.confirmed' => 'Las contraseñas no coinciden.',
+        ]);
+
+        $emailLower = mb_strtolower(trim($validated['email']));
+        $hashed = hash('sha256', $validated['token']);
+
+        $user = User::whereRaw('LOWER(email) = ?', [$emailLower])
+            ->where('reset_token', $hashed)
+            ->first();
+
+        if (!$user || !$user->reset_token_expires_at || $user->reset_token_expires_at->isPast()) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'El enlace de restablecimiento es inválido o ha expirado. Solicita uno nuevo.',
+            ], 422);
+        }
+
+        $user->update([
+            'password' => Hash::make($validated['password']),
+            'must_change_password' => false,
+            'reset_token' => null,
+            'reset_token_expires_at' => null,
+        ]);
+
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return response()->json([
+            'ok' => true,
+            'message' => '¡Contraseña restablecida con éxito! Redirigiendo a Mi Perfil...',
+            'redirect_url' => route('perfil'),
+        ]);
     }
 
     /**

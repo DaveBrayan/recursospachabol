@@ -169,10 +169,45 @@ class RecursosPagesTest extends TestCase
             'password' => 'secreto123',
         ]);
         $login->assertStatus(200)
-            ->assertJson(['ok' => true])
+            ->assertJson(['ok' => true, 'must_change_password' => false])
             ->assertJsonPath('user.name', 'Ing. Laura Rojas');
 
         $this->assertAuthenticated();
+        $this->postJson('/api/auth/logout')->assertStatus(200);
+
+        // Iniciar sesión usando el nombre de usuario en vez del correo
+        $this->postJson('/api/auth/login', [
+            'email' => 'laura.rojas',
+            'password' => 'secreto123',
+        ])->assertStatus(200)->assertJson(['ok' => true]);
+
+        // Verificar flujo de clave provisional obligatoria
+        $laura = \App\Models\User::where('email', 'laura@pachabol.com')->first();
+        $laura->update(['must_change_password' => true]);
+        $this->postJson('/api/auth/logout')->assertStatus(200);
+
+        $this->postJson('/api/auth/login', [
+            'email' => 'laura.rojas',
+            'password' => 'secreto123',
+        ])->assertStatus(200)->assertJson(['ok' => true, 'must_change_password' => true]);
+
+        $this->postJson('/api/auth/force-change-password', [
+            'password' => 'nuevaClave99',
+            'password_confirmation' => 'nuevaClave99',
+        ])->assertStatus(200)->assertJson(['ok' => true]);
+
+        $this->assertFalse((bool) $laura->fresh()->must_change_password);
+        $this->postJson('/api/auth/logout')->assertStatus(200);
+
+        // Verificar flujo Olvidé mi contraseña (verificar correo + envío link)
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => 'noexiste@pachabol.com',
+        ])->assertStatus(422);
+
+        \Illuminate\Support\Facades\Mail::fake();
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => 'laura@pachabol.com',
+        ])->assertStatus(200)->assertJson(['ok' => true]);
     }
 
     public function test_ajax_search_and_coupon_endpoints_work(): void
@@ -327,6 +362,21 @@ class RecursosPagesTest extends TestCase
             ->assertJsonPath('profile.email', 'sofia.nueva@pachabol.com')
             ->assertJsonPath('profile.username', 'sofia.vargas')
             ->assertJsonPath('profile.razon_social', 'Ingeniería Bolivia SRL');
+
+        // Cambiar contraseña desde Mi Perfil
+        $this->postJson('/api/perfil/password', [
+            'current_password' => 'incorrecta',
+            'password' => 'nuevaPass2026',
+            'password_confirmation' => 'nuevaPass2026',
+        ])->assertStatus(422);
+
+        $this->postJson('/api/perfil/password', [
+            'current_password' => 'password',
+            'password' => 'nuevaPass2026',
+            'password_confirmation' => 'nuevaPass2026',
+        ])->assertStatus(200)->assertJson(['ok' => true]);
+
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('nuevaPass2026', $user->fresh()->password));
 
         $download = $this->get('/mi-perfil/descargar/sistema-gerencial-360/sistema-gerencial-360-file-guia');
         $download->assertStatus(200);

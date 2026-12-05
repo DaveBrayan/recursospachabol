@@ -128,25 +128,43 @@
           <form id="chkLoginForm" class="checkout-auth-form">
             <div class="checkout-form-grid">
               <div class="form-field">
-                <label for="chkLoginEmail">Correo electrónico *</label>
-                <input type="email" id="chkLoginEmail" name="email" placeholder="tu@correo.com" required>
+                <label for="chkLoginEmail">Usuario o correo electrónico *</label>
+                <input type="text" id="chkLoginEmail" name="email" placeholder="usuario o nombre@correo.com" required autocomplete="username">
               </div>
               <div class="form-field">
                 <label for="chkLoginPassword">Contraseña *</label>
-                <input type="password" id="chkLoginPassword" name="password" placeholder="••••••••" required>
+                <div class="input-icon-wrap">
+                  <i data-lucide="lock" aria-hidden="true"></i>
+                  <input type="password" id="chkLoginPassword" name="password" placeholder="••••••••" required autocomplete="current-password">
+                  <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="chkLoginPassword" aria-label="Mostrar u ocultar contraseña">
+                    <i data-lucide="eye" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
             </div>
-            <button type="submit" class="btn btn-primary btn-md" id="chkLoginSubmitBtn">
-              <i data-lucide="log-in" aria-hidden="true"></i>
-              <span>Iniciar Sesión y Continuar</span>
-            </button>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+              <button type="submit" class="btn btn-primary btn-md" id="chkLoginSubmitBtn">
+                <i data-lucide="log-in" aria-hidden="true"></i>
+                <span>Iniciar Sesión y Continuar</span>
+              </button>
+              <button type="button" class="auth-switch-link" id="chkOpenForgotPassBtn" style="font-size:12.5px;">
+                ¿Olvidaste tu contraseña?
+              </button>
+            </div>
           </form>
 
           <form id="chkRegisterForm" class="checkout-auth-form is-hidden">
             <div class="checkout-form-grid">
               <div class="form-field">
                 <label for="chkRegUsername">Usuario *</label>
-                <input type="text" id="chkRegUsername" name="username" placeholder="Ej. laura.rojas" required pattern="[^\s]+">
+                <input type="text"
+                       id="chkRegUsername"
+                       name="username"
+                       placeholder="Ej. laura.rojas"
+                       required
+                       pattern="[A-Za-z0-9._-]+"
+                       onkeydown="if(event.key===' '||event.code==='Space'||event.keyCode===32){event.preventDefault();return false;}"
+                       oninput="this.value=this.value.replace(/[^a-zA-Z0-9._-]/g,'');">
                 <small class="field-availability is-hidden" id="chkRegUsernameStatus"></small>
               </div>
               <div class="form-field">

@@ -41,6 +41,10 @@
                 <i data-lucide="pencil" aria-hidden="true"></i>
                 <span>Editar Perfil</span>
               </button>
+              <button type="button" class="btn btn-outline btn-sm" id="changePasswordToggleBtn" aria-expanded="false" aria-controls="profilePasswordFormWrap">
+                <i data-lucide="key-round" aria-hidden="true"></i>
+                <span>Cambiar Contraseña</span>
+              </button>
               <button type="button" class="btn btn-outline btn-sm js-logout-btn" id="profileLogoutBtn">
                 <i data-lucide="log-out" aria-hidden="true"></i>
                 <span>Cerrar Sesión</span>
@@ -181,6 +185,54 @@
               <div class="contact-form-feedback is-hidden" id="profileEditFeedback" role="status" aria-live="polite"></div>
             </form>
           </div>
+
+          <div class="profile-edit-wrap is-hidden" id="profilePasswordFormWrap">
+            <form id="profilePasswordForm" action="{{ route('api.perfil.password') }}" class="profile-edit-form" novalidate>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="profCurrPass">Contraseña actual *</label>
+                  <div class="input-icon-wrap">
+                    <i data-lucide="lock" aria-hidden="true"></i>
+                    <input type="password" id="profCurrPass" name="current_password" placeholder="Tu contraseña actual" required autocomplete="current-password">
+                    <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="profCurrPass" aria-label="Mostrar u ocultar contraseña">
+                      <i data-lucide="eye" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="profNewPass">Nueva contraseña (mín. 6 caracteres) *</label>
+                  <div class="input-icon-wrap">
+                    <i data-lucide="key-round" aria-hidden="true"></i>
+                    <input type="password" id="profNewPass" name="password" placeholder="Mínimo 6 caracteres" required autocomplete="new-password">
+                    <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="profNewPass" aria-label="Mostrar u ocultar nueva contraseña">
+                      <i data-lucide="eye" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="profConfirmPass">Confirmar nueva contraseña *</label>
+                  <div class="input-icon-wrap">
+                    <i data-lucide="shield-check" aria-hidden="true"></i>
+                    <input type="password" id="profConfirmPass" name="password_confirmation" placeholder="Repite la nueva contraseña" required autocomplete="new-password">
+                    <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="profConfirmPass" aria-label="Mostrar u ocultar confirmación">
+                      <i data-lucide="eye" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="form-field profile-edit-submit-col">
+                  <button type="submit" class="btn btn-primary btn-sm" id="profilePasswordSaveBtn">
+                    <i data-lucide="shield-check" aria-hidden="true"></i>
+                    <span>Actualizar Contraseña</span>
+                  </button>
+                </div>
+              </div>
+              <div class="contact-form-feedback is-hidden" id="profilePasswordFeedback" role="status" aria-live="polite"></div>
+            </form>
+          </div>
+
+          <div id="forcePasswordFlag" data-required="{{ !empty($mustChangePassword) ? '1' : '0' }}"></div>
         @endauth
       </div>
 

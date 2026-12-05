@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Mail\PurchaseConfirmedMail;
 use App\Models\Order;
+use App\Models\User;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -53,27 +54,15 @@ class RecursosMailService
         return $cfg;
     }
 
-    public function sendPurchaseConfirmation(Order $order, bool $force = false): bool
+    protected function configureSmtpFromSettings(): array
     {
-        if (!$force && $order->confirmation_email_sent_at !== null) {
-            return false;
-        }
-
-        if (!filter_var($order->billing_email, FILTER_VALIDATE_EMAIL)) {
-            return false;
-        }
-
         $cfg = $this->getMailSettings();
         $fromAddr = $cfg['mail_from_address'] ?: 'notificaciones@pachabol.com';
         $fromName = $cfg['mail_from_name'] ?: 'Pachabol - Notificaciones';
-        $perfilUrl = url('/mi-perfil');
 
         if (!app()->runningUnitTests()) {
             if (empty($cfg['mail_host']) || empty($cfg['mail_username']) || empty($cfg['mail_password'])) {
-                Log::info('RecursosMailService: SMTP en BD pendiente de credenciales, omitiendo envío real.', [
-                    'order_id' => $order->id,
-                ]);
-                return false;
+                return ['ready' => false, 'from' => $fromAddr, 'fromName' => $fromName, 'cfg' => $cfg];
             }
 
             $isSsl = ($cfg['mail_encryption'] === 'ssl' || (int) $cfg['mail_port'] === 465);
@@ -90,6 +79,32 @@ class RecursosMailService
             Mail::purge('smtp');
         }
 
+        return ['ready' => true, 'from' => $fromAddr, 'fromName' => $fromName, 'cfg' => $cfg];
+    }
+
+    public function sendPurchaseConfirmation(Order $order, bool $force = false): bool
+    {
+        if (!$force && $order->confirmation_email_sent_at !== null) {
+            return false;
+        }
+
+        if (!filter_var($order->billing_email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        $smtp = $this->configureSmtpFromSettings();
+        if (!$smtp['ready']) {
+            Log::info('RecursosMailService: SMTP en BD pendiente de credenciales, omitiendo envío real.', [
+                'order_id' => $order->id,
+            ]);
+            return false;
+        }
+
+        $cfg = $smtp['cfg'];
+        $fromAddr = $smtp['from'];
+        $fromName = $smtp['fromName'];
+        $perfilUrl = url('/mi-perfil');
+
         try {
             $mailable = new PurchaseConfirmedMail($order, $fromAddr, $fromName, $perfilUrl);
             Mail::to($order->billing_email)->send($mailable);
@@ -105,6 +120,51 @@ class RecursosMailService
         } catch (\Throwable $e) {
             Log::warning('RecursosMailService: Error enviando correo de confirmación: ' . $e->getMessage(), [
                 'order_id' => $order->id,
+            ]);
+            return false;
+        }
+    }
+
+    public function sendPasswordResetLink(User $user, string $resetUrl): bool
+    {
+        if (!filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        $smtp = $this->configureSmtpFromSettings();
+        if (!$smtp['ready']) {
+            Log::info('RecursosMailService: SMTP en BD pendiente de credenciales, no se pudo enviar enlace de restablecimiento.', [
+                'user_id' => $user->id,
+            ]);
+            return false;
+        }
+
+        try {
+            $name = e((string) $user->name);
+            $username = e((string) ($user->username ?: $user->email));
+            $safeUrl = e($resetUrl);
+            $html = "
+                <div style='font-family:Arial,sans-serif; max-width:560px; margin:0 auto; padding:24px; border:1px solid #dbe7f0; border-radius:16px; background:#ffffff;'>
+                    <h2 style='color:#06454a; margin-top:0;'>🔐 Restablecer Contraseña — Recursos Pachabol</h2>
+                    <p style='color:#334155;'>Hola <strong>{$name}</strong> (usuario: <strong>{$username}</strong>), recibimos una solicitud para restablecer tu contraseña.</p>
+                    <p style='color:#334155;'>Haz clic en el siguiente botón para crear una nueva contraseña personal (válido por 2 horas):</p>
+                    <p style='margin:22px 0;'>
+                        <a href='{$safeUrl}' style='display:inline-block; background:#05b66c; color:#fff; text-decoration:none; padding:12px 24px; border-radius:999px; font-weight:700;'>Restablecer Mi Contraseña</a>
+                    </p>
+                    <p style='font-size:12px; color:#64748b;'>Si el botón no funciona, copia y pega este enlace:<br><span style='word-break:break-all;'>{$safeUrl}</span></p>
+                </div>
+            ";
+
+            Mail::html($html, function ($msg) use ($user, $smtp) {
+                $msg->from($smtp['from'], $smtp['fromName'])
+                    ->to($user->email)
+                    ->subject('🔐 Restablece tu contraseña — Recursos Pachabol');
+            });
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('RecursosMailService: Error enviando correo de restablecimiento: ' . $e->getMessage(), [
+                'user_id' => $user->id,
             ]);
             return false;
         }

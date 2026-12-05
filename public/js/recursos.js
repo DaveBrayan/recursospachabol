@@ -1503,32 +1503,55 @@
   const tabRegisterBtn = document.getElementById('tabRegisterBtn');
   const authLoginForm = document.getElementById('authLoginForm');
   const authRegisterForm = document.getElementById('authRegisterForm');
+  const authForgotForm = document.getElementById('authForgotForm');
+  const authForcePassForm = document.getElementById('authForcePassForm');
+  const authTabsWrap = authModal ? authModal.querySelector('.auth-tabs') : null;
   const authModalTitle = document.getElementById('authModalTitle');
   const authModalSubtitle = document.getElementById('authModalSubtitle');
   const authFeedback = document.getElementById('authFeedback');
   const authHeaderSlot = document.getElementById('authHeaderSlot');
+  let isForcePasswordMode = false;
 
   function setAuthMode(mode) {
-    const isRegister = mode === 'register';
+    const targetMode = ['login', 'register', 'forgot', 'force'].includes(mode) ? mode : 'login';
+    const isRegister = targetMode === 'register';
+    const isLogin = targetMode === 'login';
+    const isForgot = targetMode === 'forgot';
+    const isForce = targetMode === 'force';
+    isForcePasswordMode = isForce;
+
+    if (authTabsWrap) authTabsWrap.classList.toggle('is-hidden', isForgot || isForce);
+    if (authModalClose) authModalClose.classList.toggle('is-hidden', isForce);
+
     if (tabLoginBtn) {
-      tabLoginBtn.classList.toggle('is-active', !isRegister);
-      tabLoginBtn.setAttribute('aria-selected', !isRegister ? 'true' : 'false');
+      tabLoginBtn.classList.toggle('is-active', isLogin);
+      tabLoginBtn.setAttribute('aria-selected', isLogin ? 'true' : 'false');
     }
     if (tabRegisterBtn) {
       tabRegisterBtn.classList.toggle('is-active', isRegister);
       tabRegisterBtn.setAttribute('aria-selected', isRegister ? 'true' : 'false');
     }
-    if (authLoginForm) authLoginForm.classList.toggle('is-hidden', isRegister);
+    if (authLoginForm) authLoginForm.classList.toggle('is-hidden', !isLogin);
     if (authRegisterForm) authRegisterForm.classList.toggle('is-hidden', !isRegister);
-    if (authFeedback) authFeedback.classList.add('is-hidden');
+    if (authForgotForm) authForgotForm.classList.toggle('is-hidden', !isForgot);
+    if (authForcePassForm) authForcePassForm.classList.toggle('is-hidden', !isForce);
+    if (authFeedback && !isForce) authFeedback.classList.add('is-hidden');
 
     if (authModalTitle) {
-      authModalTitle.textContent = isRegister ? 'Crea tu cuenta en Pachabol' : 'Bienvenido de nuevo';
+      authModalTitle.textContent = isRegister
+        ? 'Crea tu cuenta en Pachabol'
+        : (isForgot
+          ? 'Recuperar Contraseña'
+          : (isForce ? 'Cambia tu contraseña provisional' : 'Bienvenido de nuevo'));
     }
     if (authModalSubtitle) {
       authModalSubtitle.textContent = isRegister
         ? 'Regístrate en segundos para gestionar tus recursos digitales.'
-        : 'Ingresa tus credenciales para continuar.';
+        : (isForgot
+          ? 'Ingresa tu correo para verificar tu perfil y enviarte un enlace desde Notificaciones Pachabol.'
+          : (isForce
+            ? 'Ingresaste con una clave provisional. Crea tu nueva contraseña personal para continuar.'
+            : 'Ingresa tu usuario o correo electrónico para continuar.'));
     }
   }
 
@@ -1543,7 +1566,7 @@
   }
 
   function closeAuthModal() {
-    if (!authModal) return;
+    if (!authModal || isForcePasswordMode) return;
     authModal.classList.add('is-hidden');
     authModal.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('menu-open');
@@ -1659,11 +1682,28 @@
           authFeedback.textContent = data.message;
           authFeedback.className = 'auth-alert is-success';
         }
-        renderAuthenticatedUserHeader(data.user);
+
         if (data.csrf_token) {
           const meta = document.querySelector('meta[name="csrf-token"]');
           if (meta) meta.setAttribute('content', data.csrf_token);
         }
+
+        if (formEl === authForgotForm) {
+          return;
+        }
+
+        if (data.must_change_password) {
+          renderAuthenticatedUserHeader(data.user);
+          if (authFeedback) {
+            authFeedback.textContent = data.message || 'Debes cambiar tu contraseña provisional antes de continuar.';
+            authFeedback.className = 'auth-alert is-error';
+          }
+          setAuthMode('force');
+          return;
+        }
+
+        isForcePasswordMode = false;
+        renderAuthenticatedUserHeader(data.user);
         if (window.__postAuthRedirectUrl) {
           const dest = window.__postAuthRedirectUrl;
           window.__postAuthRedirectUrl = null;
@@ -1686,6 +1726,53 @@
 
   handleAuthSubmit(authLoginForm);
   handleAuthSubmit(authRegisterForm);
+  handleAuthSubmit(authForgotForm);
+  handleAuthSubmit(authForcePassForm);
+
+  const forcePasswordFlag = document.getElementById('forcePasswordFlag');
+  if (forcePasswordFlag && forcePasswordFlag.dataset.required === '1') {
+    setTimeout(function () {
+      openAuthModal('force');
+      if (authFeedback) {
+        authFeedback.textContent = 'Por seguridad, cambia tu contraseña provisional antes de usar tu cuenta.';
+        authFeedback.className = 'auth-alert is-error';
+      }
+    }, 120);
+  }
+
+  const resetPassPageForm = document.getElementById('resetPassPageForm');
+  const resetPassPageFeedback = document.getElementById('resetPassPageFeedback');
+  if (resetPassPageForm) {
+    resetPassPageForm.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (resetPassPageFeedback) resetPassPageFeedback.className = 'auth-alert is-hidden';
+      const payload = Object.fromEntries(new FormData(resetPassPageForm).entries());
+      try {
+        const res = await postJson(resetPassPageForm.action, payload);
+        const data = res.data || {};
+        if (!res.ok || !data.ok) {
+          const firstErr = data.errors ? Object.values(data.errors).flat()[0] : null;
+          if (resetPassPageFeedback) {
+            resetPassPageFeedback.textContent = firstErr || data.message || 'No se pudo restablecer la contraseña.';
+            resetPassPageFeedback.className = 'auth-alert is-error';
+          }
+          return;
+        }
+        if (resetPassPageFeedback) {
+          resetPassPageFeedback.textContent = data.message || '¡Contraseña restablecida!';
+          resetPassPageFeedback.className = 'auth-alert is-success';
+        }
+        setTimeout(function () {
+          window.location.href = data.redirect_url || '/mi-perfil';
+        }, 650);
+      } catch (err) {
+        if (resetPassPageFeedback) {
+          resetPassPageFeedback.textContent = 'Error de conexión al guardar la nueva contraseña.';
+          resetPassPageFeedback.className = 'auth-alert is-error';
+        }
+      }
+    });
+  }
 
   // Verificación en tiempo real de usuario único/similar y correo único
   function bindLiveAvailability(inputId, statusId, fieldKey) {
@@ -1720,13 +1807,26 @@
 
     if (fieldKey === 'username') {
       input.addEventListener('keydown', function (e) {
-        if (e.key === ' ') e.preventDefault();
+        if (e.key === ' ' || e.code === 'Space' || e.keyCode === 32) {
+          e.preventDefault();
+          return false;
+        }
+      });
+      input.addEventListener('beforeinput', function (e) {
+        if (e.data && /\s/.test(e.data)) {
+          e.preventDefault();
+        }
+      });
+      input.addEventListener('paste', function () {
+        setTimeout(function () {
+          input.value = input.value.replace(/[^a-zA-Z0-9._-]/g, '');
+        }, 0);
       });
     }
 
     input.addEventListener('input', function () {
       if (fieldKey === 'username') {
-        const cleaned = input.value.replace(/\s+/g, '');
+        const cleaned = input.value.replace(/[^a-zA-Z0-9._-]/g, '');
         if (input.value !== cleaned) input.value = cleaned;
       }
       clearTimeout(timer);
@@ -1817,8 +1917,52 @@
 
   if (editProfileToggleBtn && profileEditFormWrap) {
     editProfileToggleBtn.addEventListener('click', function () {
+      if (profilePasswordFormWrap) profilePasswordFormWrap.classList.add('is-hidden');
       const hidden = profileEditFormWrap.classList.toggle('is-hidden');
       editProfileToggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+    });
+  }
+
+  const changePasswordToggleBtn = document.getElementById('changePasswordToggleBtn');
+  const profilePasswordFormWrap = document.getElementById('profilePasswordFormWrap');
+  const profilePasswordForm = document.getElementById('profilePasswordForm');
+  const profilePasswordFeedback = document.getElementById('profilePasswordFeedback');
+
+  if (changePasswordToggleBtn && profilePasswordFormWrap) {
+    changePasswordToggleBtn.addEventListener('click', function () {
+      if (profileEditFormWrap) profileEditFormWrap.classList.add('is-hidden');
+      const hidden = profilePasswordFormWrap.classList.toggle('is-hidden');
+      changePasswordToggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+    });
+  }
+
+  if (profilePasswordForm) {
+    profilePasswordForm.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (profilePasswordFeedback) profilePasswordFeedback.className = 'contact-form-feedback is-hidden';
+      const payload = Object.fromEntries(new FormData(profilePasswordForm).entries());
+      try {
+        const res = await postJson(profilePasswordForm.action, payload);
+        const data = res.data || {};
+        if (!res.ok || !data.ok) {
+          const firstErr = data.errors ? Object.values(data.errors).flat()[0] : null;
+          if (profilePasswordFeedback) {
+            profilePasswordFeedback.textContent = firstErr || data.message || 'No se pudo cambiar la contraseña.';
+            profilePasswordFeedback.className = 'contact-form-feedback is-error';
+          }
+          return;
+        }
+        profilePasswordForm.reset();
+        if (profilePasswordFeedback) {
+          profilePasswordFeedback.textContent = data.message || '¡Contraseña actualizada!';
+          profilePasswordFeedback.className = 'contact-form-feedback is-success';
+        }
+      } catch (err) {
+        if (profilePasswordFeedback) {
+          profilePasswordFeedback.textContent = 'Error de conexión al cambiar la contraseña.';
+          profilePasswordFeedback.className = 'contact-form-feedback is-error';
+        }
+      }
     });
   }
 
@@ -2806,6 +2950,17 @@
           return;
         }
         updateCsrfMeta(res.data.csrf_token);
+        if (res.data.must_change_password) {
+          window.__postAuthRedirectUrl = window.location.href;
+          if (typeof openAuthModal === 'function') {
+            openAuthModal('force');
+            if (authFeedback) {
+              authFeedback.textContent = res.data.message || 'Por seguridad debes cambiar tu contraseña provisional antes de continuar.';
+              authFeedback.className = 'auth-alert is-error';
+            }
+          }
+          return;
+        }
         applyCheckoutUserState(res.data.user);
       } catch (e) {
         if (chkAuthFeedback) {
@@ -2813,6 +2968,15 @@
           chkAuthFeedback.className = 'auth-alert is-error';
         }
       }
+    }
+
+    const chkOpenForgotPassBtn = document.getElementById('chkOpenForgotPassBtn');
+    if (chkOpenForgotPassBtn) {
+      chkOpenForgotPassBtn.addEventListener('click', function () {
+        if (typeof openAuthModal === 'function') {
+          openAuthModal('forgot');
+        }
+      });
     }
 
     if (chkLoginForm) {

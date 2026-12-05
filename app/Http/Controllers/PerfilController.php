@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -169,6 +170,7 @@ class PerfilController extends Controller
         });
 
         $relatedSuggestions = array_slice($candidatePool, 0, 4);
+        $mustChangePassword = (bool) $user->must_change_password;
 
         return view('perfil', compact(
             'profile',
@@ -179,7 +181,8 @@ class PerfilController extends Controller
             'stats',
             'userContributions',
             'activeTab',
-            'relatedSuggestions'
+            'relatedSuggestions',
+            'mustChangePassword'
         ));
     }
 
@@ -392,6 +395,47 @@ class PerfilController extends Controller
                 'nit_display' => $nit ? ($nit . ($docComplement ? '-' . $docComplement : '')) : 'Sin registrar',
                 'razon_social' => $razonSocial,
             ],
+        ]);
+    }
+
+    /**
+     * Cambia la contraseña del usuario autenticado desde Mi Perfil.
+     */
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json(['ok' => false, 'message' => 'Inicia sesión para cambiar tu contraseña.'], 401);
+        }
+
+        $validated = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'confirmed', Password::min(6)],
+        ], [
+            'current_password.required' => 'Ingresa tu contraseña actual.',
+            'password.required' => 'Ingresa tu nueva contraseña.',
+            'password.min' => 'La nueva contraseña debe tener al menos 6 caracteres.',
+            'password.confirmed' => 'La confirmación de contraseña no coincide.',
+        ]);
+
+        if (!Hash::check($validated['current_password'], (string) $user->password)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'La contraseña actual ingresada no es correcta.',
+                'errors' => ['current_password' => ['Contraseña actual incorrecta.']],
+            ], 422);
+        }
+
+        $user->update([
+            'password' => Hash::make($validated['password']),
+            'must_change_password' => false,
+            'reset_token' => null,
+            'reset_token_expires_at' => null,
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'message' => '¡Tu contraseña ha sido actualizada correctamente!',
         ]);
     }
 

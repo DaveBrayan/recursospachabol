@@ -32,6 +32,9 @@ class User extends Authenticatable
         'doc_complement',
         'city',
         'password',
+        'must_change_password',
+        'reset_token',
+        'reset_token_expires_at',
     ];
 
     /**
@@ -42,6 +45,7 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'reset_token',
     ];
 
     /**
@@ -54,6 +58,8 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
+            'reset_token_expires_at' => 'datetime',
         ];
     }
 
