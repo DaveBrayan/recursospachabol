@@ -68,9 +68,13 @@
     </div>
 
     <div class="cart-drawer-actions">
-      <x-button variant="primary" size="md" class="btn-block" id="cartCheckoutBtn" icon="message-circle" iconRight="arrow-right">
-        Finalizar Compra por WhatsApp
+      <x-button variant="primary" size="md" class="btn-block" id="cartCheckoutBtn" icon="qr-code" iconRight="arrow-right">
+        Ir a Pagar · Generar QR
       </x-button>
+      <button type="button" class="btn btn-outline btn-md btn-block" id="cartWhatsappBtn">
+        <i data-lucide="message-circle" aria-hidden="true"></i>
+        <span>Consultar por WhatsApp</span>
+      </button>
       <a href="{{ route('tienda') }}" class="btn btn-outline btn-md btn-block cart-continue-btn" id="cartContinueBtn">
         <i data-lucide="plus-circle" aria-hidden="true"></i>
         <span>Seguir Comprando</span>

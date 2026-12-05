@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="theme-color" content="#05b66c">
-  <title>@yield('title', 'Recursos Pachabol')</title>
+  <title>@yield('title', $cms['recSiteTitle'] ?? 'Recursos Pachabol')</title>
   <link rel="icon" type="image/png" href="{{ asset('images/Logo moderno de Recursos Pachabol.png') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,8 +16,10 @@
 </head>
 
 <body class="@yield('body_class', 'page-home')"
+      data-home-url="{{ route('home') }}"
       data-coupon-url="{{ route('api.cupon.validar') }}"
-      data-logout-url="{{ route('api.auth.logout') }}">
+      data-logout-url="{{ route('api.auth.logout') }}"
+      data-checkout-url="{{ route('checkout') }}">
   <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
 
   @include('partials.navbar')

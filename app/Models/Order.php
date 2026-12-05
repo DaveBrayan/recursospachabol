@@ -24,6 +24,15 @@ class Order extends Model
         'discount_bob',
         'total_bob',
         'purchased_at',
+        'libelula_identificador',
+        'libelula_transaction_id',
+        'libelula_codigo_recaudacion',
+        'libelula_payment_url',
+        'libelula_qr_url',
+        'libelula_invoice_id',
+        'libelula_invoice_url',
+        'libelula_raw_response',
+        'confirmation_email_sent_at',
     ];
 
     protected function casts(): array
@@ -34,6 +43,7 @@ class Order extends Model
             'total_bob' => 'float',
             'discount_percent' => 'integer',
             'purchased_at' => 'datetime',
+            'confirmation_email_sent_at' => 'datetime',
         ];
     }
 

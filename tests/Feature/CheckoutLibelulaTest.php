@@ -1,0 +1,196 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Mail\PurchaseConfirmedMail;
+use App\Models\Order;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Tests\TestCase;
+
+class CheckoutLibelulaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_cart_drawer_links_to_checkout_and_checkout_page_renders_auth_billing_and_qr_steps(): void
+    {
+        $home = $this->get('/');
+        $home->assertStatus(200);
+        $home->assertSee('Ir a Pagar · Generar QR');
+        $home->assertSee('id="cartWhatsappBtn"', false);
+        $home->assertSee('data-checkout-url="' . route('checkout') . '"', false);
+
+        $checkout = $this->get('/checkout');
+        $checkout->assertStatus(200);
+        $checkout->assertSee('class="store-hero"', false);
+        $checkout->assertSee('id="checkoutWorkspace"', false);
+        $checkout->assertSee('id="chkStepper1"', false);
+        $checkout->assertSee('id="chkLoginForm"', false);
+        $checkout->assertSee('id="chkRegisterForm"', false);
+        $checkout->assertSee('id="chkBillingForm"', false);
+        $checkout->assertSee('id="chkGeneratePayBtn"', false);
+        $checkout->assertSee('id="chkPaymentResultBox"', false);
+        $checkout->assertSee('id="chkQrImageWrap"', false);
+        $checkout->assertSee('id="chkDownloadQrBtn"', false);
+        $checkout->assertSee('id="chkLibelulaPayLink"', false);
+        $checkout->assertDontSee('id="chkLibelulaIframe"', false);
+    }
+
+    public function test_checkout_requires_auth_registers_libelula_debt_and_confirms_via_callback_and_polling(): void
+    {
+        config(['services.libelula.appkey' => 'prod-appkey-test-1234']);
+
+        $guestAttempt = $this->postJson('/api/checkout/libelula/registrar', [
+            'nombre_cliente' => 'Ana',
+            'apellido_cliente' => 'Perez',
+            'email_cliente' => 'ana@pachabol.com',
+            'codigo_tipo_documento' => '1',
+            'numero_documento' => '4829103',
+            'razon_social' => 'Ana Perez',
+            'items' => [['slug' => 'sistema-gerencial-360']],
+        ]);
+        $guestAttempt->assertStatus(401)->assertJson(['require_auth' => true]);
+
+        $register = $this->postJson('/api/auth/register', [
+            'name' => 'Ing. Ana Perez',
+            'email' => 'ana@pachabol.com',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+        ]);
+        $register->assertStatus(201)->assertJsonStructure(['csrf_token', 'user']);
+
+        Http::fake([
+            'https://api.libelula.bo/rest/deuda/registrar' => Http::response([
+                'error' => 0,
+                'mensaje' => 'Deuda registrada con éxito.',
+                'id_transaccion' => 'tx-libelula-9988',
+                'codigo_recaudacion' => '725103918',
+                'qr_simple_url' => 'https://api.libelula.bo/qr/tx-libelula-9988.png',
+                'url_pasarela_pagos' => 'https://www.libelula.bo/pagar?id=tx-libelula-9988',
+            ], 200),
+            'https://api.libelula.bo/rest/deuda/consultar_deudas/por_identificador' => Http::response([
+                'error' => 0,
+                'mensaje' => '1 deuda encontrada.',
+                'datos' => [
+                    'pagado' => true,
+                    'forma_pago' => 'QR SIMPLE',
+                    'codigo_recaudacion' => '725103918',
+                    'facturas' => [
+                        ['numero_factura' => 918, 'url' => 'https://www.libelula.bo/factura/918'],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $regPay = $this->postJson('/api/checkout/libelula/registrar', [
+            'nombre_cliente' => 'Ana',
+            'apellido_cliente' => 'Perez',
+            'email_cliente' => 'ana@pachabol.com',
+            'telefono' => '+591 71234567',
+            'codigo_tipo_documento' => '1',
+            'numero_documento' => '4829103',
+            'razon_social' => 'Ana Perez SRL',
+            'coupon_code' => 'PACHABOL10',
+            'items' => [['slug' => 'sistema-gerencial-360']],
+        ]);
+
+        $regPay->assertStatus(200)
+            ->assertJson([
+                'ok' => true,
+                'id_transaccion' => 'tx-libelula-9988',
+                'codigo_recaudacion' => '725103918',
+                'qr_simple_url' => 'https://api.libelula.bo/qr/tx-libelula-9988.png',
+                'url_pasarela_pagos' => 'https://www.libelula.bo/pagar?id=tx-libelula-9988',
+            ]);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://api.libelula.bo/rest/deuda/registrar'
+                && ($request['appkey'] ?? '') === 'prod-appkey-test-1234'
+                && ($request['email_cliente'] ?? '') === 'ana@pachabol.com'
+                && !empty($request['lineas_detalle_deuda']);
+        });
+
+        $order = Order::where('libelula_transaction_id', 'tx-libelula-9988')->first();
+        $this->assertNotNull($order);
+        $this->assertSame('Pendiente', $order->status);
+
+        Mail::fake();
+
+        // Verificar polling contra Libélula marca orden Pagado y envía correo de Notificaciones Pachabol
+        $verify = $this->postJson('/api/checkout/libelula/verificar', [
+            'order_id' => $order->id,
+            'identificador' => $order->libelula_identificador,
+        ]);
+        $verify->assertStatus(200)
+            ->assertJson([
+                'ok' => true,
+                'paid' => true,
+                'status' => 'Pagado',
+            ]);
+
+        $order->refresh();
+        $this->assertSame('Pagado', $order->status);
+        $this->assertSame('https://www.libelula.bo/factura/918', $order->libelula_invoice_url);
+        Mail::assertSent(PurchaseConfirmedMail::class, function (PurchaseConfirmedMail $mail) {
+            return $mail->hasTo('ana@pachabol.com') && $mail->hasFrom('notificaciones@pachabol.com');
+        });
+
+        // Probar también endpoint oficial de callback GET
+        $order->update(['status' => 'Pendiente']);
+        $cb = $this->getJson('/api/libelula/callback?transaction_id=tx-libelula-9988&invoice_id=INV555&invoice_url=https://www.libelula.bo/factura/INV555');
+        $cb->assertStatus(200)->assertJson(['ok' => true, 'status' => 'Pagado']);
+        $order->refresh();
+        $this->assertSame('Pagado', $order->status);
+        $this->assertSame('INV555', $order->libelula_invoice_id);
+    }
+
+    public function test_checkout_extracts_qr_png_from_libelula_gateway_when_api_omits_qr_simple_url(): void
+    {
+        config(['services.libelula.appkey' => 'prod-appkey-test-1234']);
+
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        Http::fake([
+            'https://api.libelula.bo/rest/deuda/registrar' => Http::response([
+                'error' => 0,
+                'mensaje' => 'Deuda registrada con éxito.',
+                'id_transaccion' => 'tx-embed-777',
+                'codigo_recaudacion' => '756817702900',
+                'url_pasarela_pagos' => 'https://pagos.libelula.bo/?id=8c8f978e-5d35-48cc-ac7f-c276f87e3bc8',
+            ], 200),
+            'https://pagos.libelula.bo/Pasarela.aspx/DesplegarProcesoPago' => Http::response([
+                'd' => json_encode([
+                    'ConfirmarProcesoPagoInfoData' => [
+                        'DatosCodificados' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk',
+                    ],
+                ]),
+            ], 200),
+            'https://pagos.libelula.bo/*' => Http::response(
+                '<script>/* SESSION_ID=sess-abc-12345 */</script>' .
+                '<button type="button" id="qr-guid-999" class="btn btn-lg btn-forma-pago"><img src="images/atc_qr.png" /></button>',
+                200
+            ),
+        ]);
+
+        $res = $this->postJson('/api/checkout/libelula/registrar', [
+            'nombre_cliente' => 'Carlos',
+            'apellido_cliente' => 'Mendoza',
+            'email_cliente' => $user->email,
+            'codigo_tipo_documento' => '1',
+            'numero_documento' => '4829103',
+            'razon_social' => 'Carlos Mendoza',
+            'items' => [['slug' => 'sistema-gerencial-360']],
+        ]);
+
+        $res->assertStatus(200)
+            ->assertJson([
+                'ok' => true,
+                'codigo_recaudacion' => '756817702900',
+                'qr_simple_url' => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk',
+                'url_pasarela_pagos' => 'https://pagos.libelula.bo/?id=8c8f978e-5d35-48cc-ac7f-c276f87e3bc8',
+            ]);
+    }
+}

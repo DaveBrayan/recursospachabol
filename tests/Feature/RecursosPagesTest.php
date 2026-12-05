@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class RecursosPagesTest extends TestCase
@@ -16,7 +18,12 @@ class RecursosPagesTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('<title>Recursos Pachabol</title>', false);
         $response->assertDontSee('Recursos para Ingenieros');
-        $response->assertSee('Recursos Digitales Especializados para Ingenieros');
+        $response->assertDontSee('Recursos Digitales Especializados para Ingenieros');
+        $response->assertSee('Recursos Digitales Especializados');
+        $response->assertSee('Respaldado por los profesionales de la empresa Pachabol');
+        $response->assertSee('images/why-corporate-pachabol.jpg');
+        $response->assertSee('¿Qué softwares necesito para abrir los recursos?');
+        $response->assertSee('Aportes de la Comunidad');
         $response->assertSee('id="heroSearchInput"', false);
         $response->assertSee('faq-showcase--full');
         $response->assertSee('faq-art--full');
@@ -25,11 +32,16 @@ class RecursosPagesTest extends TestCase
         $response->assertSee('id="tabRegisterBtn"', false);
         $response->assertSee('id="cartContinueBtn"', false);
         $response->assertSee('id="floatingCartBtn"', false);
+        $response->assertSee('id="floatingCurrencyToggle"', false);
         $response->assertSee('id="floatingCartCount"', false);
+        $response->assertDontSee('id="cartBtn"', false);
+        $response->assertSee('id="loginBtn"', false);
+        $response->assertDontSee('id="navProfileBtn"', false);
         $response->assertSee('Seguir Comprando');
         $response->assertSee(route('contactos'), false);
         $response->assertSee(route('perfil'), false);
-        $response->assertSee('Mi Perfil');
+        $response->assertSee('data-home-url="' . route('home') . '"', false);
+        $response->assertSee('id="drawerLoginBtn"', false);
         $response->assertSee('images/Logo moderno de Recursos Pachabol.png');
         $response->assertDontSee('images/logo_RI1-300x113.png');
         $response->assertDontSee('images/logo-pachabol.jpg');
@@ -175,6 +187,13 @@ class RecursosPagesTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('SISTEMA GERENCIAL 360™');
         $response->assertDontSee('MATERIAL ACTUALIZADO');
+        $response->assertDontSee('100% Editable en Excel y Word');
+        $response->assertSee('Actualizado');
+        $response->assertSee('product-updated-pill', false);
+        $response->assertSee('offer-editable-note', false);
+        $response->assertSee('product-sheet-card', false);
+        $response->assertSee('Descripción y Contenido del Producto');
+        $response->assertSee('no todos los recursos son editables');
         $response->assertSee('discount--animated', false);
         $response->assertSee('DESCUENTO');
         $response->assertSee('payment-badges', false);
@@ -188,44 +207,61 @@ class RecursosPagesTest extends TestCase
         $cargaFuego = $this->get('/detalle/estudio-de-carga-de-fuego');
         $cargaFuego->assertStatus(200)
             ->assertSee('ESTUDIO DE CARGA DE FUEGO')
+            ->assertSee('Memoria descriptiva y cálculo completo de carga de fuego ponderada')
             ->assertDontSee('MATERIAL ACTUALIZADO');
     }
 
     public function test_mi_perfil_page_renders_mosaic_folder_explorer_and_invoices(): void
     {
+        // Invitado sin sesión es redirigido a Home (sin perfil demo Carlos Mendoza)
         $guestPage = $this->get('/mi-perfil');
-        $guestPage->assertStatus(200)
-            ->assertSee('Mi Perfil')
-            ->assertSee('Vista Previa de Comprador')
-            ->assertSee('id="tabBtnRecursos"', false)
-            ->assertSee('id="tabBtnFacturas"', false)
-            ->assertSee('id="purchasedMosaicGrid"', false)
-            ->assertSee('showcase-card', false)
-            ->assertSee('bento-media-wrap', false)
-            ->assertSee('profile-simple-card', false)
-            ->assertSee('Revisar')
-            ->assertSee('id="profileFolderView"', false)
-            ->assertSee('id="folderExplorerApp"', false)
-            ->assertSee('id="folderTreesData"', false)
-            ->assertSee('id="tabPanelFacturas"', false)
-            ->assertSee('id="invoicesList"', false)
-            ->assertSee('SISTEMA GERENCIAL 360™')
-            ->assertSee('REC-2026-00148')
-            ->assertSee('id="invoiceModal"', false);
+        $guestPage->assertRedirect(route('home'));
 
-        $demoLogin = $this->post('/mi-perfil/demo-login');
-        $demoLogin->assertRedirect('/mi-perfil');
-        $this->assertAuthenticated();
+        // Solo perfiles creados acceden a Mi Perfil
+        $user = \App\Models\User::factory()->create([
+            'name' => 'Ing. Sofía Vargas',
+            'email' => 'sofia@pachabol.com',
+            'company' => 'Ingeniería Andina SRL',
+            'nit' => '98765432',
+            'city' => 'Cochabamba, Bolivia',
+        ]);
+        app(\App\Services\CatalogoRecursosService::class)->seedDemoOrdersForUser($user);
+
+        $this->actingAs($user);
 
         $authPage = $this->get('/mi-perfil');
         $authPage->assertStatus(200)
-            ->assertSee('Ing. Carlos Mendoza')
-            ->assertSee('Consultora Técnica Andina SRL')
+            ->assertSee('Ing. Sofía Vargas')
+            ->assertSee('Ingeniería Andina SRL')
             ->assertSee('Comprador Verificado')
+            ->assertSee('Recibos')
+            ->assertDontSee('Total en Compras')
+            ->assertDontSee('Facturas y Recibos')
+            ->assertSee('profile-resources-list')
+            ->assertSee('profile-resource-row')
+            ->assertSee('Sugerencias y Temas Relacionados')
+            ->assertSee('id="profileSuggestionsSection"', false)
+            ->assertSee('id="explorerDownloadAllBtn"', false)
+            ->assertSee('id="explorerSelectionBar"', false)
+            ->assertSee('id="explorerDownloadSelectedBtn"', false)
+            ->assertSee('id="navProfileBtn"', false)
+            ->assertSee('id="profileLogoutBtn"', false)
+            ->assertSee('id="tabBtnRecursos"', false)
+            ->assertSee('id="tabBtnFacturas"', false)
+            ->assertSee('id="tabBtnAportar"', false)
+            ->assertSee('id="purchasedMosaicGrid"', false)
+            ->assertSee('id="profileFolderView"', false)
+            ->assertSee('id="folderExplorerApp"', false)
+            ->assertSee('id="tabPanelFacturas"', false)
+            ->assertSee('id="invoicesList"', false)
+            ->assertSee('SISTEMA GERENCIAL 360™')
+            ->assertSee('id="invoiceModal"', false)
+            ->assertDontSee('id="loginBtn"', false)
+            ->assertDontSee('carlos@pachabol.com')
             ->assertDontSee('Vista Previa de Comprador');
 
         $update = $this->postJson('/api/perfil/actualizar', [
-            'name' => 'Ing. Carlos Mendoza Actualizado',
+            'name' => 'Ing. Sofía Vargas Actualizada',
             'company' => 'Ingeniería Bolivia SRL',
             'nit' => '99887766',
             'phone' => '+591 70001122',
@@ -241,5 +277,121 @@ class RecursosPagesTest extends TestCase
             'attachment;',
             (string) $download->headers->get('Content-Disposition')
         );
+
+        // Descargar Todo en ZIP
+        $zipAll = $this->get('/mi-perfil/descargar-pack/sistema-gerencial-360');
+        $zipAll->assertStatus(200);
+        $this->assertStringContainsString(
+            'sistema-gerencial-360-completo.zip',
+            (string) $zipAll->headers->get('Content-Disposition')
+        );
+
+        // Descargar selección múltiple de carpetas/archivos en ZIP
+        $zipSel = $this->post('/mi-perfil/descargar-seleccion', [
+            'slug' => 'sistema-gerencial-360',
+            'nodes' => ['sistema-gerencial-360-folder-00'],
+        ]);
+        $zipSel->assertStatus(200);
+        $this->assertStringContainsString(
+            'sistema-gerencial-360-seleccion.zip',
+            (string) $zipSel->headers->get('Content-Disposition')
+        );
+    }
+
+    public function test_aportes_comunidad_page_and_free_download_work(): void
+    {
+        Storage::fake('local');
+
+        $page = $this->get('/aportes-comunidad');
+        $page->assertStatus(200)
+            ->assertSee('Aportes de la Comunidad')
+            ->assertSee('GRATIS')
+            ->assertSee('Subido por:')
+            ->assertSee('data-authenticated="0"', false)
+            ->assertSee('id="communityContributeBtn"', false)
+            ->assertSee('Checklist Básico de Inspección de EPP en Obra');
+
+        $download = $this->get('/aportes-comunidad/descargar/checklist-inspeccion-epp-syso');
+        $download->assertStatus(200);
+        $this->assertStringContainsString(
+            'attachment;',
+            (string) $download->headers->get('Content-Disposition')
+        );
+
+        // Invitado no puede subir aporte sin iniciar sesión
+        $guestUpload = $this->postJson('/api/perfil/aportes', [
+            'title' => 'Intento sin login',
+        ]);
+        $guestUpload->assertStatus(401)->assertJson(['require_auth' => true]);
+
+        // Registrar/autenticar usuario para publicar aporte desde Mi Perfil
+        $this->postJson('/api/auth/register', [
+            'name' => 'Mariela Quispe',
+            'email' => 'mariela@pachabol.com',
+            'password' => 'secreto123',
+            'password_confirmation' => 'secreto123',
+        ])->assertStatus(201);
+
+        $perfilAportar = $this->get('/mi-perfil?tab=aportar');
+        $perfilAportar->assertStatus(200)
+            ->assertSee('id="tabBtnAportar"', false)
+            ->assertSee('id="communityUploadForm"', false);
+
+        $file = UploadedFile::fake()->create('guia-primeros-auxilios.pdf', 120, 'application/pdf');
+        $uploadRes = $this->post('/api/perfil/aportes', [
+            'title' => 'Manual de Primeros Auxilios en Planta',
+            'area' => 'syso',
+            'format_label' => 'PDF',
+            'author_name' => 'Mariela Quispe',
+            'description' => 'Procedimiento operativo gratuito para brigadas de emergencia y primeros auxilios.',
+            'file' => $file,
+        ], ['Accept' => 'application/json']);
+
+        $uploadRes->assertStatus(201)
+            ->assertJson(['ok' => true])
+            ->assertJsonPath('contribution.author_name', 'Mariela Quispe')
+            ->assertJsonPath('contribution.status', 'pendiente');
+
+        $slug = $uploadRes->json('contribution.slug');
+        $id = $uploadRes->json('contribution.id');
+
+        // Aporte recién enviado queda pendiente hasta ser aprobado por el administrador
+        $this->get('/mi-perfil?tab=aportar')
+            ->assertStatus(200)
+            ->assertSee('Manual de Primeros Auxilios en Planta')
+            ->assertSee('Pendiente de aprobación');
+
+        $this->get('/aportes-comunidad')
+            ->assertStatus(200)
+            ->assertDontSee('Manual de Primeros Auxilios en Planta');
+
+        $this->get('/aportes-comunidad/descargar/' . $slug)
+            ->assertStatus(404);
+
+        // Simular aprobación del administrador (como ocurre desde PachaDash)
+        \App\Models\CommunityContribution::where('id', $id)->update([
+            'status' => 'aprobado',
+            'is_active' => true,
+            'reviewed_at' => now(),
+        ]);
+
+        // Verificar que ya aprobado aparece en Aportes de la Comunidad con el nombre de quien subió y descarga
+        $communityAfter = $this->get('/aportes-comunidad');
+        $communityAfter->assertStatus(200)
+            ->assertSee('Manual de Primeros Auxilios en Planta')
+            ->assertSee('Mariela Quispe')
+            ->assertSee('Subido por:');
+
+        $uploadedDownload = $this->get('/aportes-comunidad/descargar/' . $slug);
+        $uploadedDownload->assertStatus(200);
+        $this->assertStringContainsString(
+            'guia-primeros-auxilios.pdf',
+            (string) $uploadedDownload->headers->get('Content-Disposition')
+        );
+
+        // Eliminar aporte publicado por el propietario
+        $this->deleteJson('/api/perfil/aportes/' . $id)
+            ->assertStatus(200)
+            ->assertJson(['ok' => true]);
     }
 }

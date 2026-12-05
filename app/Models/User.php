@@ -56,4 +56,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(Order::class)->orderByDesc('purchased_at');
     }
+
+    public function contributions(): HasMany
+    {
+        return $this->hasMany(CommunityContribution::class)->latest();
+    }
 }

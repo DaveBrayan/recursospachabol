@@ -8,6 +8,13 @@
 
 <section class="product-hero">
   <div class="gallery">
+    <div class="product-title-meta">
+      <span class="product-updated-pill" title="Contenido revisado conforme normativa vigente">
+        <i data-lucide="refresh-cw" aria-hidden="true"></i>
+        <span>{{ $producto['updated_note'] ?? 'Actualizado · Normativa vigente' }}</span>
+      </span>
+      <span class="product-cat-badge">{{ $producto['category'] }}</span>
+    </div>
     <h1 class="product-title">{{ $producto['full_title'] }}</h1>
     <p class="subtitle">{{ $producto['subtitle'] }}</p>
 
@@ -64,6 +71,10 @@
         <li>{{ $feat }}</li>
       @endforeach
     </ul>
+    <div class="offer-editable-note">
+      <i data-lucide="info" aria-hidden="true"></i>
+      <span><strong>Ojo:</strong> No todos los recursos son editables; según cada pack se combinan formatos Word, Excel, PDF, ZIP o CAD.</span>
+    </div>
     <x-button variant="primary"
               size="lg"
               class="btn-block js-add-cart"
@@ -131,7 +142,7 @@
   </div>
   <div class="trust-item">
     <span class="trust-icon"><i data-lucide="file-spreadsheet" aria-hidden="true"></i></span>
-    <div><strong>Formatos Editables</strong><small>Excel, Word y más</small></div>
+    <div><strong>Múltiples Formatos</strong><small>Word, Excel, PDF, ZIP y más</small></div>
   </div>
   <div class="trust-item">
     <span class="trust-icon"><i data-lucide="shield-check" aria-hidden="true"></i></span>
@@ -139,36 +150,83 @@
   </div>
 </section>
 
-{{-- Sección "¿Qué incluye este producto?" sin imágenes raster: diseño moderno con acentos verdes e iconos vectoriales --}}
-<section class="includes includes--pro">
+{{-- Ficha descriptiva unificada (reemplaza tarjetas pequeñas fragmentadas) --}}
+<section class="includes includes--pro" id="que-incluye">
   <div class="section-heading">
     <div class="ornament anim-up">— ◇ —</div>
-    <h2 class="split-heading">¿Qué incluye este producto?</h2>
-    <p class="anim-up">Una solución integral con módulos esenciales para tu desarrollo profesional.</p>
+    <h2 class="split-heading">Descripción y Contenido del Producto</h2>
+    <p class="anim-up">Toda la información comercial y técnica reunida en una sola ficha clara antes de adquirir tu recurso.</p>
   </div>
 
-  <div class="modules modules--pro">
-    @foreach ($producto['modules'] as $mod)
-      <article class="module-pro spotlight-card tilt-card anim-card">
-        <div class="module-pro-top">
-          <span class="module-pro-icon" aria-hidden="true">
-            <i data-lucide="{{ $mod['icon'] ?? 'layers' }}"></i>
-          </span>
-          <span class="module-pro-num">Módulo {{ $mod['num'] }}</span>
+  @php
+    $sheet = $producto['sheet'] ?? [];
+  @endphp
+
+  <article class="product-sheet-card spotlight-card anim-up">
+    <header class="product-sheet-header">
+      <strong class="product-sheet-heading-label">Información Completa del Producto</strong>
+      <span class="product-updated-pill">
+        <i data-lucide="refresh-cw" aria-hidden="true"></i>
+        <span>Actualizado</span>
+      </span>
+    </header>
+
+    <div class="product-sheet-body">
+      {{-- BLOQUE 1: DESCRIPCIÓN COMERCIAL --}}
+      <div class="product-sheet-section">
+        <span class="product-sheet-kicker">DESCRIPCIÓN COMERCIAL · QUÉ ES</span>
+        <p class="product-sheet-lead">{{ $sheet['commercial_description'] ?? $producto['subtitle'] }}</p>
+      </div>
+
+      {{-- BLOQUE 2: ¿QUÉ INCLUYE? + CONTENIDO TÉCNICO REAL EN UN MISMO BLOQUE ORGANIZADO --}}
+      <div class="product-sheet-columns modules--pro">
+        <div class="product-sheet-col">
+          <div class="product-sheet-section">
+            <span class="product-sheet-kicker">¿QUÉ INCLUYE?</span>
+            <ul class="product-sheet-list">
+              @foreach ($sheet['includes'] ?? [] as $inc)
+                <li>
+                  <i data-lucide="check-circle-2" aria-hidden="true"></i>
+                  <span>{{ $inc }}</span>
+                </li>
+              @endforeach
+            </ul>
+          </div>
+
+          <div class="product-sheet-section">
+            <span class="product-sheet-kicker">BENEFICIOS Y ACTUALIZACIONES</span>
+            <ul class="product-sheet-list">
+              @foreach ($sheet['benefits'] ?? [] as $ben)
+                <li>
+                  <i data-lucide="sparkles" aria-hidden="true"></i>
+                  <span>{{ $ben }}</span>
+                </li>
+              @endforeach
+            </ul>
+          </div>
         </div>
-        <h3>{{ $mod['title'] }}</h3>
-        <ul>
-          @foreach ($mod['items'] as $item)
-            <li>{{ $item }}</li>
-          @endforeach
-        </ul>
-      </article>
-    @endforeach
-  </div>
+
+        <div class="product-sheet-col product-sheet-col--tech">
+          <span class="product-sheet-kicker">CONTENIDO DEL RECURSO · DETALLE TÉCNICO</span>
+          <ol class="product-sheet-tech-list">
+            @foreach ($sheet['technical_content'] ?? [] as $tech)
+              <li>{{ $tech }}</li>
+            @endforeach
+          </ol>
+        </div>
+      </div>
+
+      {{-- NOTA ACLARATORIA VISIBLE SOBRE FORMATOS --}}
+      <div class="product-sheet-notice">
+        <i data-lucide="alert-circle" aria-hidden="true"></i>
+        <span>{{ $sheet['editable_notice'] ?? 'Ojo: no todos los recursos son editables.' }}</span>
+      </div>
+    </div>
+  </article>
 
   <div class="bonus bonus--pro spotlight-card anim-up">
     <div class="bonus-icon-badge" aria-hidden="true">
-      <i data-lucide="gift"></i>
+      <i data-lucide="refresh-cw"></i>
     </div>
     <div>
       <h3>{{ $producto['bonus']['title'] }}</h3>
@@ -195,7 +253,7 @@
     </div>
     <div>
       <h2>¡Potencia tu trabajo con Pachabol!</h2>
-      <p>Recursos de calidad para ingenieros y profesionales.</p>
+      <p>Recursos técnicos actualizados y verificados para tu desarrollo profesional.</p>
     </div>
     <x-button variant="primary"
               size="md"

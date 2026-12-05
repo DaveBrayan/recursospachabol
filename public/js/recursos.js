@@ -246,7 +246,7 @@
         .from('.store-tabs .filter', { y: 12, autoAlpha: 0, duration: 0.35, stagger: 0.05, clearProps: 'transform,opacity,visibility' }, '-=0.25');
 
       animateCardsIn(document.querySelectorAll('#storeMosaicGrid .mosaic-slot:not(.is-hidden) .anim-card'), { y: 22, scale: 0.96, duration: 0.5, delay: 0.18, stagger: 0.06 });
-    } else {
+    } else if (document.querySelector('.gallery .product-title')) {
       entryTl
         .from('.gallery .product-title', { y: 20, autoAlpha: 0, duration: 0.48, clearProps: 'transform,opacity,visibility' })
         .from('.gallery .subtitle', { y: 14, autoAlpha: 0, duration: 0.42, clearProps: 'transform,opacity,visibility' }, '-=0.3')
@@ -349,8 +349,8 @@
   // 4. GLOBAL CURRENCY CONVERSION
   const CURRENCY_KEY = 'pachabol_currency';
   const USD_RATE = 6.96;
-  const currencyToggle = document.getElementById('currencyToggle');
-  const currencyLabel = document.getElementById('currencyLabel');
+  const currencyToggles = document.querySelectorAll('.js-currency-toggle');
+  const currencyLabels = document.querySelectorAll('.js-currency-label');
 
   function getCurrency() {
     try { return localStorage.getItem(CURRENCY_KEY) === 'USD' ? 'USD' : 'BOB'; } catch (e) { return 'BOB'; }
@@ -364,8 +364,8 @@
 
   function applyGlobalCurrency(scope) {
     const curr = getCurrency();
-    if (currencyToggle) currencyToggle.dataset.currency = curr;
-    if (currencyLabel) currencyLabel.textContent = curr === 'USD' ? 'USD / BOB' : 'BOB / USD';
+    currencyToggles.forEach(function (btn) { btn.dataset.currency = curr; });
+    currencyLabels.forEach(function (lbl) { lbl.textContent = curr === 'USD' ? 'USD / BOB' : 'BOB / USD'; });
 
     (scope || document).querySelectorAll('.js-price-bob[data-bob]').forEach(function (el) {
       el.textContent = formatMoney(el.dataset.bob, curr);
@@ -374,14 +374,17 @@
 
   applyGlobalCurrency(document);
 
-  if (currencyToggle) {
-    currencyToggle.addEventListener('click', function () {
+  currencyToggles.forEach(function (btn) {
+    btn.addEventListener('click', function () {
       const next = getCurrency() === 'BOB' ? 'USD' : 'BOB';
       try { localStorage.setItem(CURRENCY_KEY, next); } catch (e) {}
       applyGlobalCurrency(document);
       renderCartDrawer();
+      if (typeof window.renderCheckoutSummary === 'function') {
+        window.renderCheckoutSummary();
+      }
     });
-  }
+  });
 
   // 5. CARD HTML BUILDER (matching resource-card.blade.php with distinctive category pill)
   const CATEGORY_THEME_MAP = {
@@ -995,6 +998,7 @@
   const cartDiscountAmount = document.getElementById('cartDiscountAmount');
   const cartTotalDisplay = document.getElementById('cartTotalDisplay');
   const cartCheckoutBtn = document.getElementById('cartCheckoutBtn');
+  const cartWhatsappBtn = document.getElementById('cartWhatsappBtn');
   const cartClearBtn = document.getElementById('cartClearBtn');
 
   const couponToggleBtn = document.getElementById('couponToggleBtn');
@@ -1064,10 +1068,11 @@
     if (iconUpdated) refreshIcons();
   }
 
-  function saveCart(items) {
+  function saveCart(items, opts) {
     try { localStorage.setItem(CART_KEY, JSON.stringify(items)); } catch (e) {}
-    renderCartDrawer();
+    renderCartDrawer(opts);
     syncCartButtonStates(document);
+    if (typeof window.renderCheckoutSummary === 'function') window.renderCheckoutSummary();
   }
 
   function getCoupon() {
@@ -1080,6 +1085,7 @@
       else localStorage.removeItem(COUPON_KEY);
     } catch (e) {}
     renderCartDrawer();
+    if (typeof window.renderCheckoutSummary === 'function') window.renderCheckoutSummary();
   }
 
   function setCouponExpanded(open) {
@@ -1120,14 +1126,21 @@
     document.body.classList.remove('menu-open');
   }
 
-  function renderCartDrawer() {
+  function syncFloatingCartBadge(items) {
+    const list = Array.isArray(items) ? items : getCart();
+    if (cartCountEl) cartCountEl.textContent = list.length;
+    if (floatingCartCount) floatingCartCount.textContent = list.length;
+    if (floatingCartBtn) floatingCartBtn.classList.toggle('has-items', list.length > 0);
+  }
+
+  function renderCartDrawer(opts) {
     const items = getCart();
     const coupon = getCoupon();
     const curr = getCurrency();
 
-    if (cartCountEl) cartCountEl.textContent = items.length;
-    if (floatingCartCount) floatingCartCount.textContent = items.length;
-    if (floatingCartBtn) floatingCartBtn.classList.toggle('has-items', items.length > 0);
+    if (!(opts && opts.deferBadge)) {
+      syncFloatingCartBadge(items);
+    }
     if (cartDrawerSubtitle) {
       cartDrawerSubtitle.textContent = items.length === 1
         ? '1 recurso seleccionado'
@@ -1288,7 +1301,21 @@
       const items = getCart();
       if (!items.length) {
         if (window.Swal) {
-          Swal.fire({ icon: 'info', title: 'Tu carrito está vacío', text: 'Agrega al menos un recurso antes de finalizar tu compra.', confirmButtonColor: '#05b66c' });
+          Swal.fire({ icon: 'info', title: 'Tu carrito está vacío', text: 'Agrega al menos un recurso antes de ir a pagar.', confirmButtonColor: '#05b66c' });
+        }
+        return;
+      }
+      closeCartDrawer();
+      window.location.href = document.body.dataset.checkoutUrl || '/checkout';
+    });
+  }
+
+  if (cartWhatsappBtn) {
+    cartWhatsappBtn.addEventListener('click', function () {
+      const items = getCart();
+      if (!items.length) {
+        if (window.Swal) {
+          Swal.fire({ icon: 'info', title: 'Tu carrito está vacío', text: 'Agrega al menos un recurso antes de consultar.', confirmButtonColor: '#05b66c' });
         }
         return;
       }
@@ -1305,12 +1332,20 @@
     setTimeout(function () { target.classList.remove('is-popping'); }, 650);
   }
 
-  function animateFlyToCart(sourceBtn, fallbackImg) {
+  function animateFlyToCart(sourceBtn, fallbackImg, onArrive) {
+    const finishArrival = function () {
+      if (typeof onArrive === 'function') onArrive();
+      triggerFloatingCartPop();
+    };
+
     const target = floatingCartBtn || cartBtn;
-    if (!target) return;
+    if (!target) {
+      finishArrival();
+      return;
+    }
 
     if (reduceMotion) {
-      triggerFloatingCartPop();
+      finishArrival();
       return;
     }
 
@@ -1323,7 +1358,7 @@
 
     const imgSrc = (sourceEl.tagName === 'IMG' ? sourceEl.currentSrc || sourceEl.src : '') || fallbackImg;
     if (!imgSrc || !srcRect.width || !dstRect.width) {
-      triggerFloatingCartPop();
+      finishArrival();
       return;
     }
 
@@ -1352,7 +1387,7 @@
       gsap.timeline({
         onComplete: function () {
           ghost.remove();
-          triggerFloatingCartPop();
+          finishArrival();
         }
       })
         .to(ghost, {
@@ -1380,11 +1415,11 @@
       ], { duration: 560, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
       anim.onfinish = function () {
         ghost.remove();
-        triggerFloatingCartPop();
+        finishArrival();
       };
     } else {
       ghost.remove();
-      triggerFloatingCartPop();
+      finishArrival();
     }
   }
 
@@ -1404,8 +1439,10 @@
 
         if (!alreadyInCart) {
           cart.push({ slug: slug, title: title, category: category, img: img, price: price });
-          saveCart(cart);
-          animateFlyToCart(btn, img);
+          saveCart(cart, { deferBadge: true });
+          animateFlyToCart(btn, img, function () {
+            syncFloatingCartBadge(cart);
+          });
         } else {
           openCartDrawer();
         }
@@ -1512,6 +1549,16 @@
     document.body.classList.remove('menu-open');
   }
 
+  function renderGuestHeader() {
+    if (!authHeaderSlot) return;
+    authHeaderSlot.innerHTML =
+      '<button type="button" class="btn btn-secondary btn-sm" id="loginBtn">' +
+        '<i data-lucide="user" aria-hidden="true"></i><span>Iniciar Sesión</span>' +
+      '</button>';
+    refreshIcons();
+    bindAuthHeaderButtons();
+  }
+
   function bindAuthHeaderButtons() {
     const loginTrigger = document.getElementById('loginBtn');
     if (loginTrigger) {
@@ -1520,24 +1567,27 @@
       });
     }
 
+    const drawerLoginBtn = document.getElementById('drawerLoginBtn');
+    if (drawerLoginBtn && drawerLoginBtn.dataset.loginBound !== '1') {
+      drawerLoginBtn.dataset.loginBound = '1';
+      drawerLoginBtn.addEventListener('click', function () {
+        if (typeof closeNavDrawer === 'function') closeNavDrawer();
+        openAuthModal('login');
+      });
+    }
+
     document.querySelectorAll('.js-logout-btn').forEach(function (btn) {
+      if (btn.dataset.logoutBound === '1') return;
+      btn.dataset.logoutBound = '1';
       btn.addEventListener('click', async function () {
         const logoutUrl = document.body.dataset.logoutUrl || '/api/auth/logout';
+        const homeUrl = document.body.dataset.homeUrl || '/';
         try {
           await postJson(logoutUrl);
         } catch (e) {}
 
-        if (authHeaderSlot) {
-          authHeaderSlot.innerHTML =
-            '<button type="button" class="btn btn-secondary btn-sm" id="loginBtn">' +
-              '<i data-lucide="user" aria-hidden="true"></i><span>Iniciar Sesión</span>' +
-            '</button>';
-          refreshIcons();
-          bindAuthHeaderButtons();
-        }
-        if (document.body.classList.contains('page-perfil')) {
-          window.location.reload();
-        }
+        renderGuestHeader();
+        window.location.href = homeUrl;
       });
     });
   }
@@ -1565,20 +1615,24 @@
 
   function renderAuthenticatedUserHeader(user) {
     if (!authHeaderSlot || !user) return;
-    const shortName = String(user.name || 'Cliente').split(' ').slice(0, 2).join(' ');
+    const perfilUrl = authHeaderSlot.dataset.perfilUrl || '/mi-perfil';
+    const isPerfil = authHeaderSlot.dataset.isPerfil === '1' ? ' is-active' : '';
     authHeaderSlot.innerHTML =
-      '<div class="user-pill-wrap">' +
-        '<span class="user-pill" title="' + escapeHtml(user.email || '') + '">' +
-          '<i data-lucide="user-check" aria-hidden="true"></i>' +
-          '<span>' + escapeHtml(shortName) + '</span>' +
-        '</span>' +
-        '<button type="button" class="user-logout-btn js-logout-btn" aria-label="Cerrar sesión" title="Cerrar sesión">' +
-          '<i data-lucide="log-out" aria-hidden="true"></i>' +
-        '</button>' +
-      '</div>';
+      '<a href="' + escapeHtml(perfilUrl) + '" class="btn btn-outline btn-sm header-profile-btn' + isPerfil + '" id="navProfileBtn">' +
+        '<i data-lucide="user-circle" aria-hidden="true"></i>' +
+        '<span>Mi Perfil</span>' +
+      '</a>';
     refreshIcons();
     bindAuthHeaderButtons();
   }
+
+  window.updateHeaderAuthState = function (user) {
+    if (user) {
+      renderAuthenticatedUserHeader(user);
+    } else {
+      renderGuestHeader();
+    }
+  };
 
   function handleAuthSubmit(formEl) {
     if (!formEl) return;
@@ -1606,6 +1660,16 @@
           authFeedback.className = 'auth-alert is-success';
         }
         renderAuthenticatedUserHeader(data.user);
+        if (data.csrf_token) {
+          const meta = document.querySelector('meta[name="csrf-token"]');
+          if (meta) meta.setAttribute('content', data.csrf_token);
+        }
+        if (window.__postAuthRedirectUrl) {
+          const dest = window.__postAuthRedirectUrl;
+          window.__postAuthRedirectUrl = null;
+          setTimeout(function () { window.location.href = dest; }, 350);
+          return;
+        }
         if (document.body.classList.contains('page-perfil')) {
           setTimeout(function () { window.location.reload(); }, 450);
           return;
@@ -1747,17 +1811,17 @@
     });
   }
 
-  // Pestañas de Mi Perfil (Mis Recursos / Facturas y Recibos)
+  // Pestañas de Mi Perfil (Mis Recursos / Facturas y Recibos / Aportar a Comunidad)
   const profileTabBtns = document.querySelectorAll('[data-profile-tab]');
   const tabPanelRecursos = document.getElementById('tabPanelRecursos');
   const tabPanelFacturas = document.getElementById('tabPanelFacturas');
+  const tabPanelAportar = document.getElementById('tabPanelAportar');
   const profileMosaicView = document.getElementById('profileMosaicView');
   const profileFolderView = document.getElementById('profileFolderView');
   const backToMosaicBtn = document.getElementById('backToMosaicBtn');
   const explorerActivePackTitle = document.getElementById('explorerActivePackTitle');
 
   function switchProfileTab(tabName) {
-    const isFacturas = tabName === 'facturas';
     profileTabBtns.forEach(function (btn) {
       const active = btn.dataset.profileTab === tabName;
       btn.classList.toggle('is-active', active);
@@ -1765,17 +1829,175 @@
       btn.classList.toggle('btn-outline', !active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     });
-    if (tabPanelRecursos) tabPanelRecursos.classList.toggle('is-hidden', isFacturas);
-    if (tabPanelFacturas) tabPanelFacturas.classList.toggle('is-hidden', !isFacturas);
+    if (tabPanelRecursos) tabPanelRecursos.classList.toggle('is-hidden', tabName !== 'recursos');
+    if (tabPanelFacturas) tabPanelFacturas.classList.toggle('is-hidden', tabName !== 'facturas');
+    if (tabPanelAportar) tabPanelAportar.classList.toggle('is-hidden', tabName !== 'aportar');
   }
 
   profileTabBtns.forEach(function (btn) {
     btn.addEventListener('click', function () {
-      switchProfileTab(btn.dataset.profileTab);
-      const targetPanel = btn.dataset.profileTab === 'facturas' ? tabPanelFacturas : tabPanelRecursos;
+      const tab = btn.dataset.profileTab;
+      switchProfileTab(tab);
+      const targetPanel = tab === 'facturas' ? tabPanelFacturas : (tab === 'aportar' ? tabPanelAportar : tabPanelRecursos);
       if (targetPanel) targetPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
+
+  // Botón "Enviar Aporte" en /aportes-comunidad (pide login/registro si no hay sesión)
+  const communityContributeBtn = document.getElementById('communityContributeBtn');
+  if (communityContributeBtn) {
+    communityContributeBtn.addEventListener('click', function (e) {
+      if (communityContributeBtn.dataset.authenticated !== '1') {
+        e.preventDefault();
+        window.__postAuthRedirectUrl = communityContributeBtn.dataset.aporteUrl || '/mi-perfil?tab=aportar';
+        if (authModalSubtitle) {
+          authModalSubtitle.textContent = 'Inicia sesión o crea tu cuenta gratis para subir tu aporte desde Mi Perfil.';
+        }
+        openAuthModal('login');
+      }
+    });
+  }
+
+  const profileOpenLoginAportarBtn = document.getElementById('profileOpenLoginAportarBtn');
+  if (profileOpenLoginAportarBtn) {
+    profileOpenLoginAportarBtn.addEventListener('click', function () {
+      window.__postAuthRedirectUrl = '/mi-perfil?tab=aportar';
+      openAuthModal('login');
+    });
+  }
+
+  // Formulario de envío de aporte comunitario desde Mi Perfil (multipart/form-data sin imagen)
+  const communityUploadForm = document.getElementById('communityUploadForm');
+  const contribFeedback = document.getElementById('contribFeedback');
+  const contribFileInput = document.getElementById('contribFile');
+  const contribFileLabel = document.getElementById('contribFileLabel');
+  const contribSubmitBtn = document.getElementById('contribSubmitBtn');
+  const myContributionsList = document.getElementById('myContributionsList');
+  const myContributionsEmpty = document.getElementById('myContributionsEmpty');
+  const userContributionsCount = document.getElementById('userContributionsCount');
+
+  if (contribFileInput && contribFileLabel) {
+    contribFileInput.addEventListener('change', function () {
+      const file = contribFileInput.files && contribFileInput.files[0];
+      if (!file) {
+        contribFileLabel.textContent = 'Haz clic para seleccionar el archivo desde tu dispositivo';
+        return;
+      }
+      const sizeKb = Math.max(1, Math.round(file.size / 1024));
+      const sizeTxt = sizeKb >= 1024 ? (sizeKb / 1024).toFixed(2) + ' MB' : sizeKb + ' KB';
+      contribFileLabel.textContent = file.name + ' (' + sizeTxt + ')';
+    });
+  }
+
+  function bindDeleteContribButtons() {
+    document.querySelectorAll('.js-delete-contrib').forEach(function (btn) {
+      if (btn.dataset.bound === '1') return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', async function () {
+        const url = btn.dataset.url;
+        if (!url) return;
+        const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const res = await fetch(url, {
+          method: 'DELETE',
+          headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+          credentials: 'same-origin'
+        });
+        if (res.ok) {
+          btn.closest('.contrib-item')?.remove();
+          const remaining = document.querySelectorAll('#myContributionsList .contrib-item').length;
+          if (userContributionsCount) userContributionsCount.textContent = String(remaining);
+          if (myContributionsEmpty) myContributionsEmpty.classList.toggle('is-hidden', remaining > 0);
+        }
+      });
+    });
+  }
+  bindDeleteContribButtons();
+
+  if (communityUploadForm) {
+    communityUploadForm.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (contribFeedback) {
+        contribFeedback.className = 'auth-alert is-hidden';
+        contribFeedback.textContent = '';
+      }
+      const fd = new FormData(communityUploadForm);
+      const origHtml = contribSubmitBtn ? contribSubmitBtn.innerHTML : '';
+      if (contribSubmitBtn) {
+        contribSubmitBtn.disabled = true;
+        contribSubmitBtn.innerHTML = '<span>Enviando a revisión...</span>';
+      }
+      try {
+        const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const response = await fetch(communityUploadForm.action, {
+          method: 'POST',
+          headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+          credentials: 'same-origin',
+          body: fd
+        });
+        const data = await response.json().catch(function () { return {}; });
+        if (!response.ok || !data.ok) {
+          const firstErr = data.errors ? Object.values(data.errors).flat()[0] : null;
+          if (contribFeedback) {
+            contribFeedback.textContent = firstErr || data.message || 'Verifica los campos y el archivo.';
+            contribFeedback.className = 'auth-alert is-error';
+          }
+          return;
+        }
+        if (contribFeedback) {
+          contribFeedback.textContent = data.message || '¡Tu aporte fue enviado para aprobación del administrador!';
+          contribFeedback.className = 'auth-alert is-success';
+        }
+        const c = data.contribution;
+        if (c && myContributionsList) {
+          const isApproved = c.status === 'aprobado';
+          const statusClass = isApproved ? 'contrib-badge--approved' : (c.status === 'rechazado' ? 'contrib-badge--rejected' : 'contrib-badge--pending');
+          const statusLabel = isApproved ? 'Aprobado y publicado' : (c.status === 'rechazado' ? 'Rechazado' : 'Pendiente de aprobación');
+          const downloadBtnHtml = isApproved
+            ? '<a href="' + escapeHtml(c.download_url) + '" class="btn btn-outline btn-sm" title="Descargar"><i data-lucide="download" aria-hidden="true"></i></a>'
+            : '';
+          const cardHtml =
+            '<article class="contrib-item" data-contrib-id="' + escapeHtml(String(c.id)) + '">' +
+              '<div class="contrib-item-main">' +
+                '<div class="contrib-item-badges">' +
+                  '<span class="contrib-badge">' + escapeHtml(c.area_label) + '</span>' +
+                  '<span class="contrib-badge contrib-badge--fmt">' + escapeHtml(c.format_label) + '</span>' +
+                  '<span class="contrib-badge ' + statusClass + '">' + statusLabel + '</span>' +
+                '</div>' +
+                '<strong>' + escapeHtml(c.title) + '</strong>' +
+                '<small>Subido por: ' + escapeHtml(c.author_name) + ' · ' + escapeHtml(c.original_filename) + '</small>' +
+              '</div>' +
+              '<div class="contrib-item-actions">' +
+                downloadBtnHtml +
+                '<button type="button" class="btn btn-outline btn-sm js-delete-contrib" data-url="' + escapeHtml(c.destroy_url) + '" data-id="' + escapeHtml(String(c.id)) + '" title="Eliminar aporte"><i data-lucide="trash-2" aria-hidden="true"></i></button>' +
+              '</div>' +
+            '</article>';
+          myContributionsList.insertAdjacentHTML('afterbegin', cardHtml);
+          if (myContributionsEmpty) myContributionsEmpty.classList.add('is-hidden');
+          if (userContributionsCount) {
+            userContributionsCount.textContent = String(document.querySelectorAll('#myContributionsList .contrib-item').length);
+          }
+          bindDeleteContribButtons();
+          refreshIcons();
+        }
+        communityUploadForm.reset();
+        const authName = document.getElementById('profileDisplayName')?.textContent?.trim();
+        const authorInput = document.getElementById('contribAuthor');
+        if (authorInput && authName) authorInput.value = authName;
+        if (contribFileLabel) contribFileLabel.textContent = 'Haz clic para seleccionar el archivo desde tu dispositivo';
+      } catch (err) {
+        if (contribFeedback) {
+          contribFeedback.textContent = 'Error de conexión al publicar el aporte.';
+          contribFeedback.className = 'auth-alert is-error';
+        }
+      } finally {
+        if (contribSubmitBtn) {
+          contribSubmitBtn.disabled = false;
+          contribSubmitBtn.innerHTML = origHtml;
+          refreshIcons();
+        }
+      }
+    });
+  }
 
   function showMosaicView() {
     if (profileFolderView) profileFolderView.classList.add('is-hidden');
@@ -1800,6 +2022,7 @@
     }
 
     const downloadBase = folderExplorerApp.dataset.downloadBase || '/mi-perfil/descargar';
+    const packZipBase = folderExplorerApp.dataset.packZipBase || '/mi-perfil/descargar-pack';
     const explorerBreadcrumb = document.getElementById('explorerBreadcrumb');
     const explorerTreeSidebar = document.getElementById('explorerTreeSidebar');
     const explorerMainItems = document.getElementById('explorerMainItems');
@@ -1807,6 +2030,12 @@
     const explorerEmptySearch = document.getElementById('explorerEmptySearch');
     const explorerUpBtn = document.getElementById('explorerUpBtn');
     const explorerHomeBtn = document.getElementById('explorerHomeBtn');
+    const explorerDownloadAllBtn = document.getElementById('explorerDownloadAllBtn');
+    const explorerSelectAllCheckbox = document.getElementById('explorerSelectAllCheckbox');
+    const explorerSelectedCount = document.getElementById('explorerSelectedCount');
+    const explorerClearSelBtn = document.getElementById('explorerClearSelBtn');
+    const explorerDownloadSelectedBtn = document.getElementById('explorerDownloadSelectedBtn');
+    const explorerZipForm = document.getElementById('explorerZipForm');
     const explorerSearchInput = document.getElementById('explorerSearchInput');
     const explorerFileInspector = document.getElementById('explorerFileInspector');
     const inspectorFileBadge = document.getElementById('inspectorFileBadge');
@@ -1821,6 +2050,21 @@
     let currentViewMode = 'grid';
     let currentSearch = '';
     let selectedFileId = null;
+    const selectedNodeIds = new Set();
+
+    function syncSelectionUI(visibleNodes) {
+      const count = selectedNodeIds.size;
+      if (explorerSelectedCount) {
+        explorerSelectedCount.textContent = count + (count === 1 ? ' seleccionado' : ' seleccionados');
+      }
+      if (explorerDownloadSelectedBtn) explorerDownloadSelectedBtn.disabled = count === 0;
+      if (explorerClearSelBtn) explorerClearSelBtn.classList.toggle('is-hidden', count === 0);
+      if (explorerSelectAllCheckbox && Array.isArray(visibleNodes)) {
+        const visIds = visibleNodes.map(function (n) { return String(n.id); });
+        const allChecked = visIds.length > 0 && visIds.every(function (id) { return selectedNodeIds.has(id); });
+        explorerSelectAllCheckbox.checked = allChecked;
+      }
+    }
 
     function getCurrentPackSlug() {
       if (activePack) return activePack.slug || activePack.id;
@@ -1863,6 +2107,7 @@
       if (!pack) return;
       activePack = pack;
       currentSearch = '';
+      selectedNodeIds.clear();
       if (explorerSearchInput) explorerSearchInput.value = '';
       if (explorerActivePackTitle) explorerActivePackTitle.textContent = pack.name;
       switchProfileTab('recursos');
@@ -1995,16 +2240,25 @@
       if (explorerMainItems) {
         explorerMainItems.className = 'explorer-items ' + (currentViewMode === 'list' ? 'is-list' : 'is-grid');
         const activePackSlug = getCurrentPackSlug();
+        if (explorerDownloadAllBtn && activePackSlug) {
+          explorerDownloadAllBtn.href = packZipBase + '/' + encodeURIComponent(activePackSlug);
+        }
 
         explorerMainItems.innerHTML = sorted.map(function (item) {
+          const isChecked = selectedNodeIds.has(String(item.id));
+          const checkHtml =
+            '<label class="explorer-check-pill" title="Seleccionar para descargar en ZIP">' +
+              '<input type="checkbox" class="explorer-node-check" data-check-id="' + escapeHtml(item.id) + '"' + (isChecked ? ' checked' : '') + '>' +
+            '</label>';
+
           if (item.type === 'folder') {
             const cStats = countChildrenStats(item.children || []);
             const countText = (cStats.folders ? cStats.folders + ' carp. ' : '') + (cStats.files ? cStats.files + ' arch.' : (cStats.folders ? '' : 'Vacía'));
             return (
-              '<div class="explorer-node-card" role="button" tabindex="0" data-folder-id="' + escapeHtml(item.id) + '">' +
+              '<div class="explorer-node-card' + (isChecked ? ' is-checked-node' : '') + '" role="button" tabindex="0" data-folder-id="' + escapeHtml(item.id) + '">' +
                 '<div class="explorer-node-top">' +
                   '<span class="explorer-node-icon is-folder"><i data-lucide="folder" aria-hidden="true"></i></span>' +
-                  '<span class="explorer-ext-pill">CARPETA</span>' +
+                  '<div class="explorer-node-top-right"><span class="explorer-ext-pill">CARPETA</span>' + checkHtml + '</div>' +
                 '</div>' +
                 '<div class="explorer-node-title">' + escapeHtml(item.name) + '</div>' +
                 '<div class="explorer-node-meta"><span>' + escapeHtml(countText.trim()) + '</span><span>' + escapeHtml(item.updated_at || '') + '</span></div>' +
@@ -2017,10 +2271,10 @@
           const dlUrl = downloadBase + '/' + encodeURIComponent(packSlug) + '/' + encodeURIComponent(item.id);
 
           return (
-            '<div class="explorer-node-card' + (selectedFileId === item.id ? ' is-selected' : '') + '" role="button" tabindex="0" data-file-id="' + escapeHtml(item.id) + '">' +
+            '<div class="explorer-node-card' + (selectedFileId === item.id ? ' is-selected' : '') + (isChecked ? ' is-checked-node' : '') + '" role="button" tabindex="0" data-file-id="' + escapeHtml(item.id) + '">' +
               '<div class="explorer-node-top">' +
                 '<span class="explorer-node-icon ext-' + escapeHtml(ext) + '"><i data-lucide="' + getFileIcon(ext) + '" aria-hidden="true"></i></span>' +
-                '<span class="explorer-ext-pill">' + escapeHtml(ext.toUpperCase()) + '</span>' +
+                '<div class="explorer-node-top-right"><span class="explorer-ext-pill">' + escapeHtml(ext.toUpperCase()) + '</span>' + checkHtml + '</div>' +
               '</div>' +
               '<div class="explorer-node-title">' + escapeHtml(item.name) + '</div>' +
               '<div class="explorer-node-meta"><span>' + escapeHtml(item.size || '1.0 MB') + '</span><span>' + escapeHtml(item.updated_at || '') + '</span></div>' +
@@ -2031,6 +2285,21 @@
           );
         }).join('');
 
+        explorerMainItems.querySelectorAll('.explorer-check-pill').forEach(function (lbl) {
+          lbl.addEventListener('click', function (e) { e.stopPropagation(); });
+        });
+        explorerMainItems.querySelectorAll('.explorer-node-check').forEach(function (chk) {
+          chk.addEventListener('change', function (e) {
+            e.stopPropagation();
+            const nid = String(chk.dataset.checkId || '');
+            if (!nid) return;
+            if (chk.checked) selectedNodeIds.add(nid);
+            else selectedNodeIds.delete(nid);
+            chk.closest('.explorer-node-card')?.classList.toggle('is-checked-node', chk.checked);
+            syncSelectionUI(sorted);
+          });
+        });
+
         explorerMainItems.querySelectorAll('[data-folder-id]').forEach(function (card) {
           function enterFolder() {
             const targetId = card.dataset.folderId;
@@ -2039,7 +2308,10 @@
               openFolderByPath(currentPath.concat([nextNode]));
             }
           }
-          card.addEventListener('click', enterFolder);
+          card.addEventListener('click', function (e) {
+            if (e.target.closest('.explorer-check-pill')) return;
+            enterFolder();
+          });
           card.addEventListener('keydown', function (e) {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
@@ -2057,7 +2329,7 @@
             }
           }
           card.addEventListener('click', function (e) {
-            if (e.target.closest('.js-explorer-dl')) return;
+            if (e.target.closest('.js-explorer-dl') || e.target.closest('.explorer-check-pill')) return;
             inspectFile();
           });
           card.addEventListener('keydown', function (e) {
@@ -2067,9 +2339,59 @@
             }
           });
         });
+
+        if (explorerSelectAllCheckbox) {
+          explorerSelectAllCheckbox.onchange = function () {
+            sorted.forEach(function (node) {
+              const id = String(node.id);
+              if (explorerSelectAllCheckbox.checked) selectedNodeIds.add(id);
+              else selectedNodeIds.delete(id);
+            });
+            renderExplorer();
+          };
+        }
+
+        syncSelectionUI(sorted);
       }
 
       refreshIcons();
+    }
+
+    if (explorerClearSelBtn) {
+      explorerClearSelBtn.addEventListener('click', function () {
+        selectedNodeIds.clear();
+        renderExplorer();
+      });
+    }
+
+    if (explorerDownloadSelectedBtn && explorerZipForm) {
+      explorerDownloadSelectedBtn.addEventListener('click', function () {
+        const slug = getCurrentPackSlug();
+        if (!slug || selectedNodeIds.size === 0) return;
+
+        explorerZipForm.querySelectorAll('.js-dyn-zip-input').forEach(function (n) { n.remove(); });
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const tokenInput = explorerZipForm.querySelector('input[name="_token"]');
+        if (tokenInput && csrfToken) tokenInput.value = csrfToken;
+
+        const slugInput = document.createElement('input');
+        slugInput.type = 'hidden';
+        slugInput.name = 'slug';
+        slugInput.value = slug;
+        slugInput.className = 'js-dyn-zip-input';
+        explorerZipForm.appendChild(slugInput);
+
+        selectedNodeIds.forEach(function (id) {
+          const inp = document.createElement('input');
+          inp.type = 'hidden';
+          inp.name = 'nodes[]';
+          inp.value = id;
+          inp.className = 'js-dyn-zip-input';
+          explorerZipForm.appendChild(inp);
+        });
+
+        explorerZipForm.submit();
+      });
     }
 
     if (explorerHomeBtn) {
@@ -2213,5 +2535,422 @@
     window.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeInvoiceModal();
     });
+  }
+
+  // 14. CHECKOUT PAGE + AUTH INLINE + LIBÉLULA QR SIMPLE / PASARELA
+  const checkoutWorkspace = document.getElementById('checkoutWorkspace');
+  if (checkoutWorkspace) {
+    const chkEmptyState = document.getElementById('checkoutEmptyState');
+    const chkMainGrid = document.getElementById('checkoutMainGrid');
+    const chkCartItemsEl = document.getElementById('chkCartItems');
+    const chkItemsCountBadge = document.getElementById('chkItemsCountBadge');
+    const chkSubtotalDisplay = document.getElementById('chkSubtotalDisplay');
+    const chkDiscountRow = document.getElementById('chkDiscountRow');
+    const chkDiscountLabel = document.getElementById('chkDiscountLabel');
+    const chkDiscountAmount = document.getElementById('chkDiscountAmount');
+    const chkTotalDisplay = document.getElementById('chkTotalDisplay');
+    const chkCouponForm = document.getElementById('chkCouponForm');
+    const chkCouponInput = document.getElementById('chkCouponInput');
+    const chkCouponFeedback = document.getElementById('chkCouponFeedback');
+
+    const chkLoggedInBox = document.getElementById('chkLoggedInBox');
+    const chkGuestAuthBox = document.getElementById('chkGuestAuthBox');
+    const chkAccountBadge = document.getElementById('chkAccountBadge');
+    const chkUserAvatar = document.getElementById('chkUserAvatar');
+    const chkUserNameDisplay = document.getElementById('chkUserNameDisplay');
+    const chkUserEmailDisplay = document.getElementById('chkUserEmailDisplay');
+    const chkSwitchAccountBtn = document.getElementById('chkSwitchAccountBtn');
+
+    const chkTabLoginBtn = document.getElementById('chkTabLoginBtn');
+    const chkTabRegisterBtn = document.getElementById('chkTabRegisterBtn');
+    const chkLoginForm = document.getElementById('chkLoginForm');
+    const chkRegisterForm = document.getElementById('chkRegisterForm');
+    const chkAuthFeedback = document.getElementById('chkAuthFeedback');
+
+    const chkGeneratePayBtn = document.getElementById('chkGeneratePayBtn');
+    const chkPayFeedback = document.getElementById('chkPayFeedback');
+    const chkPaymentResultBox = document.getElementById('chkPaymentResultBox');
+    const chkQrStatusBar = document.getElementById('chkQrStatusBar');
+    const chkQrStatusText = document.getElementById('chkQrStatusText');
+    const chkQrImageWrap = document.getElementById('chkQrImageWrap');
+    const chkQrImage = document.getElementById('chkQrImage');
+    const chkDownloadQrBtn = document.getElementById('chkDownloadQrBtn');
+    const chkSummaryHeroTotal = document.getElementById('chkSummaryHeroTotal');
+    const chkStepper1 = document.getElementById('chkStepper1');
+    const chkStepper2 = document.getElementById('chkStepper2');
+    const chkStepper3 = document.getElementById('chkStepper3');
+    const chkAccountCard = document.getElementById('chkAccountCard');
+    const chkOrderIdentificador = document.getElementById('chkOrderIdentificador');
+    const chkCodigoRecaudacion = document.getElementById('chkCodigoRecaudacion');
+    const chkGeneratedTotal = document.getElementById('chkGeneratedTotal');
+    const chkLibelulaPayLink = document.getElementById('chkLibelulaPayLink');
+    const chkVerifyPaymentBtn = document.getElementById('chkVerifyPaymentBtn');
+
+    let chkActiveOrderId = null;
+    let chkActiveIdentificador = null;
+    let chkPollTimer = null;
+
+    function updateCsrfMeta(token) {
+      if (!token) return;
+      const meta = document.querySelector('meta[name="csrf-token"]');
+      if (meta) meta.setAttribute('content', token);
+    }
+
+    function setCheckoutAuthMode(mode) {
+      const isReg = mode === 'register';
+      if (chkTabLoginBtn) chkTabLoginBtn.classList.toggle('is-active', !isReg);
+      if (chkTabRegisterBtn) chkTabRegisterBtn.classList.toggle('is-active', isReg);
+      if (chkLoginForm) chkLoginForm.classList.toggle('is-hidden', isReg);
+      if (chkRegisterForm) chkRegisterForm.classList.toggle('is-hidden', !isReg);
+      if (chkAuthFeedback) {
+        chkAuthFeedback.className = 'auth-alert is-hidden';
+        chkAuthFeedback.textContent = '';
+      }
+    }
+
+    function applyCheckoutUserState(user) {
+      checkoutWorkspace.dataset.authenticated = user ? '1' : '0';
+      if (chkLoggedInBox) chkLoggedInBox.classList.toggle('is-hidden', !user);
+      if (chkGuestAuthBox) chkGuestAuthBox.classList.toggle('is-hidden', !!user);
+      if (chkAccountBadge) {
+        chkAccountBadge.classList.toggle('is-done', !!user);
+        chkAccountBadge.textContent = user ? 'Sesión activa' : 'Requerido';
+      }
+      if (chkAccountCard) chkAccountCard.classList.toggle('is-compact-done', !!user);
+      if (chkStepper1) {
+        chkStepper1.classList.toggle('is-done', !!user);
+        chkStepper1.classList.toggle('is-active', !user);
+        const s1Note = chkStepper1.querySelector('small');
+        if (s1Note) s1Note.textContent = user ? 'Sesión activa' : 'Ingresa o regístrate';
+      }
+      if (chkStepper2) {
+        chkStepper2.classList.toggle('is-active', !!user);
+      }
+      if (user) {
+        const initials = String(user.name || 'RP').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('') || 'RP';
+        if (chkUserAvatar) chkUserAvatar.textContent = initials;
+        if (chkUserNameDisplay) chkUserNameDisplay.textContent = user.name || '';
+        if (chkUserEmailDisplay) chkUserEmailDisplay.textContent = user.email || '';
+
+        const parts = String(user.name || '').trim().split(/\s+/);
+        const fEl = document.getElementById('chkFirstName');
+        const lEl = document.getElementById('chkLastName');
+        const eEl = document.getElementById('chkEmail');
+        const pEl = document.getElementById('chkPhone');
+        const nEl = document.getElementById('chkDocNumber');
+        const cEl = document.getElementById('chkCompany');
+
+        if (fEl && !fEl.value) fEl.value = parts[0] || '';
+        if (lEl && !lEl.value) lEl.value = parts.slice(1).join(' ') || '';
+        if (eEl && !eEl.value) eEl.value = user.email || '';
+        if (pEl && !pEl.value && user.phone) pEl.value = user.phone;
+        if (nEl && !nEl.value && user.nit) nEl.value = user.nit;
+        if (cEl && !cEl.value) cEl.value = user.company || user.name || '';
+
+        // Refrescar cabecera de usuario sin perder progreso
+        if (typeof updateHeaderAuthState === 'function') {
+          updateHeaderAuthState(user);
+        }
+      }
+    }
+
+    window.renderCheckoutSummary = function () {
+      const items = getCart();
+      const hasItems = items.length > 0;
+      if (chkEmptyState) chkEmptyState.classList.toggle('is-hidden', hasItems);
+      if (chkMainGrid) chkMainGrid.classList.toggle('is-hidden', !hasItems);
+      if (!hasItems) return;
+
+      const curr = getCurrency();
+      const coupon = getCoupon();
+      let subtotal = 0;
+
+      if (chkCartItemsEl) {
+        chkCartItemsEl.innerHTML = items.map(function (item) {
+          subtotal += Number(item.price || 0);
+          return '<div class="checkout-item-card">' +
+            '<div class="checkout-item-thumb">' +
+              '<img src="' + escapeHtml(item.img) + '" alt="' + escapeHtml(item.title) + '">' +
+            '</div>' +
+            '<div class="checkout-item-info">' +
+              '<strong>' + escapeHtml(item.title) + '</strong>' +
+              '<div class="checkout-item-meta">' +
+                (item.category ? '<span class="checkout-item-cat">' + escapeHtml(item.category) + '</span>' : '') +
+                '<span class="checkout-item-price">' + formatMoney(item.price, curr) + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<button type="button" class="coupon-remove-btn js-chk-remove" data-slug="' + escapeHtml(item.slug) + '" title="Quitar">' +
+              '<i data-lucide="x" aria-hidden="true"></i>' +
+            '</button>' +
+          '</div>';
+        }).join('');
+
+        chkCartItemsEl.querySelectorAll('.js-chk-remove').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const slug = btn.dataset.slug;
+            saveCart(getCart().filter(function (i) { return i.slug !== slug; }));
+          });
+        });
+      }
+
+      if (chkItemsCountBadge) {
+        chkItemsCountBadge.textContent = items.length + (items.length === 1 ? ' pack' : ' packs');
+      }
+
+      const pct = coupon && coupon.percent ? Number(coupon.percent) : 0;
+      const disc = subtotal * (pct / 100);
+      const total = Math.max(0, subtotal - disc);
+
+      if (chkSubtotalDisplay) chkSubtotalDisplay.textContent = formatMoney(subtotal, curr);
+      if (chkDiscountRow) {
+        chkDiscountRow.classList.toggle('is-hidden', !(pct > 0));
+        if (chkDiscountLabel) chkDiscountLabel.textContent = 'Cupón ' + (coupon ? coupon.code : '') + ' (-' + pct + '%)';
+        if (chkDiscountAmount) chkDiscountAmount.textContent = '- ' + formatMoney(disc, curr);
+      }
+      const formattedTotal = formatMoney(total, curr);
+      if (chkTotalDisplay) chkTotalDisplay.textContent = formattedTotal;
+      if (chkSummaryHeroTotal) chkSummaryHeroTotal.textContent = formattedTotal;
+      if (chkCouponInput && coupon && !chkCouponInput.value) chkCouponInput.value = coupon.code || '';
+
+      refreshIcons();
+    };
+
+    if (chkTabLoginBtn) chkTabLoginBtn.addEventListener('click', function () { setCheckoutAuthMode('login'); });
+    if (chkTabRegisterBtn) chkTabRegisterBtn.addEventListener('click', function () { setCheckoutAuthMode('register'); });
+
+    async function handleCheckoutAuth(formEl, url) {
+      if (!formEl) return;
+      const fd = new FormData(formEl);
+      const payload = {};
+      fd.forEach(function (val, key) { payload[key] = val; });
+
+      if (chkAuthFeedback) {
+        chkAuthFeedback.className = 'auth-alert is-hidden';
+        chkAuthFeedback.textContent = '';
+      }
+
+      try {
+        const res = await postJson(url, payload);
+        if (!res.ok || !res.data.ok) {
+          let errMsg = res.data.message || 'Verifica tus datos.';
+          if (res.data.errors) {
+            const first = Object.values(res.data.errors)[0];
+            if (Array.isArray(first) && first[0]) errMsg = first[0];
+          }
+          if (chkAuthFeedback) {
+            chkAuthFeedback.textContent = errMsg;
+            chkAuthFeedback.className = 'auth-alert is-error';
+          }
+          return;
+        }
+        updateCsrfMeta(res.data.csrf_token);
+        applyCheckoutUserState(res.data.user);
+      } catch (e) {
+        if (chkAuthFeedback) {
+          chkAuthFeedback.textContent = 'Error de conexión. Intenta nuevamente.';
+          chkAuthFeedback.className = 'auth-alert is-error';
+        }
+      }
+    }
+
+    if (chkLoginForm) {
+      chkLoginForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        handleCheckoutAuth(chkLoginForm, checkoutWorkspace.dataset.loginUrl || '/api/auth/login');
+      });
+    }
+
+    if (chkRegisterForm) {
+      chkRegisterForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        handleCheckoutAuth(chkRegisterForm, checkoutWorkspace.dataset.signupUrl || '/api/auth/register');
+      });
+    }
+
+    if (chkSwitchAccountBtn) {
+      chkSwitchAccountBtn.addEventListener('click', async function () {
+        const res = await postJson(document.body.dataset.logoutUrl || '/api/auth/logout', {});
+        updateCsrfMeta(res.data && res.data.csrf_token);
+        applyCheckoutUserState(null);
+      });
+    }
+
+    if (chkCouponForm) {
+      chkCouponForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const code = (chkCouponInput ? chkCouponInput.value : '').trim().toUpperCase();
+        if (!code) return;
+        const result = await postJson(document.body.dataset.couponUrl || '/api/cupon/validar', { code: code });
+        if (!result.ok || !result.data.ok) {
+          saveCoupon(null);
+          if (chkCouponFeedback) {
+            chkCouponFeedback.textContent = result.data.message || 'Código inválido.';
+            chkCouponFeedback.className = 'coupon-feedback is-error';
+          }
+          return;
+        }
+        saveCoupon({ code: result.data.code, percent: result.data.percent, label: result.data.label });
+        if (chkCouponFeedback) {
+          chkCouponFeedback.textContent = '¡Cupón ' + result.data.code + ' aplicado!';
+          chkCouponFeedback.className = 'coupon-feedback is-success';
+        }
+      });
+    }
+
+    async function verifyCheckoutPayment(manualClick) {
+      if (!chkActiveIdentificador && !chkActiveOrderId) return;
+      try {
+        const res = await postJson(checkoutWorkspace.dataset.verifyUrl || '/api/checkout/libelula/verificar', {
+          order_id: chkActiveOrderId,
+          identificador: chkActiveIdentificador
+        });
+        if (res.ok && res.data && res.data.paid) {
+          if (chkPollTimer) {
+            clearInterval(chkPollTimer);
+            chkPollTimer = null;
+          }
+          saveCart([]);
+          saveCoupon(null);
+          if (chkQrStatusBar) chkQrStatusBar.classList.add('is-paid');
+          if (chkQrStatusText) chkQrStatusText.textContent = '✓ ¡Pago confirmado! Redirigiendo a Mi Perfil para descargar...';
+          const perfilUrl = res.data.redirect_url || checkoutWorkspace.dataset.perfilUrl || '/mi-perfil';
+
+          if (window.Swal) {
+            Swal.fire({
+              icon: 'success',
+              title: '¡Pago Confirmado!',
+              text: res.data.message || 'Tus recursos ya están habilitados en Mi Perfil.',
+              confirmButtonColor: '#05b66c',
+              confirmButtonText: 'Ir a Mis Descargas'
+            }).then(function () {
+              window.location.href = perfilUrl;
+            });
+          } else {
+            window.location.href = perfilUrl;
+          }
+        } else if (manualClick && window.Swal) {
+          Swal.fire({
+            icon: 'info',
+            title: 'Pago pendiente',
+            text: (res.data && res.data.message) || 'Aún no recibimos confirmación del banco. Si ya pagaste, espera unos segundos.',
+            confirmButtonColor: '#05b66c'
+          });
+        }
+      } catch (e) {}
+    }
+
+    if (chkVerifyPaymentBtn) {
+      chkVerifyPaymentBtn.addEventListener('click', function () {
+        verifyCheckoutPayment(true);
+      });
+    }
+
+    if (chkGeneratePayBtn) {
+      chkGeneratePayBtn.addEventListener('click', async function () {
+        const items = getCart();
+        if (!items.length) return;
+
+        if (checkoutWorkspace.dataset.authenticated !== '1') {
+          if (chkPayFeedback) {
+            chkPayFeedback.textContent = 'Primero inicia sesión o crea tu cuenta en el Paso 1.';
+            chkPayFeedback.className = 'auth-alert is-error';
+          }
+          document.getElementById('chkAccountCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+
+        const payload = {
+          nombre_cliente: (document.getElementById('chkFirstName')?.value || '').trim(),
+          apellido_cliente: (document.getElementById('chkLastName')?.value || '').trim(),
+          email_cliente: (document.getElementById('chkEmail')?.value || '').trim(),
+          telefono: (document.getElementById('chkPhone')?.value || '').trim(),
+          codigo_tipo_documento: document.getElementById('chkDocType')?.value || '1',
+          numero_documento: (document.getElementById('chkDocNumber')?.value || '').trim(),
+          complemento_documento: (document.getElementById('chkDocComplement')?.value || '').trim(),
+          razon_social: (document.getElementById('chkCompany')?.value || '').trim(),
+          coupon_code: (getCoupon() || {}).code || '',
+          items: items.map(function (i) { return { slug: i.slug }; })
+        };
+
+        if (chkPayFeedback) {
+          chkPayFeedback.className = 'auth-alert is-hidden';
+          chkPayFeedback.textContent = '';
+        }
+
+        chkGeneratePayBtn.disabled = true;
+        const origHtml = chkGeneratePayBtn.innerHTML;
+        chkGeneratePayBtn.innerHTML = '<span>Generando QR y orden en Libélula...</span>';
+
+        try {
+          const res = await postJson(checkoutWorkspace.dataset.registerUrl || '/api/checkout/libelula/registrar', payload);
+          const data = res.data || {};
+
+          if (!res.ok || !data.ok) {
+            let errMsg = data.message || 'No se pudo generar el pago en Libélula.';
+            if (data.errors) {
+              const first = Object.values(data.errors)[0];
+              if (Array.isArray(first) && first[0]) errMsg = first[0];
+            }
+            if (chkPayFeedback) {
+              chkPayFeedback.textContent = errMsg;
+              chkPayFeedback.className = 'auth-alert is-error';
+            }
+            return;
+          }
+
+          chkActiveOrderId = data.order_id;
+          chkActiveIdentificador = data.identificador;
+
+          if (chkPaymentResultBox) chkPaymentResultBox.classList.remove('is-hidden');
+          if (chkOrderIdentificador) chkOrderIdentificador.textContent = data.identificador || '—';
+          if (chkCodigoRecaudacion) chkCodigoRecaudacion.textContent = data.codigo_recaudacion || data.id_transaccion || 'Generado';
+          if (chkGeneratedTotal) chkGeneratedTotal.textContent = 'Bs. ' + Number(data.total_bob || 0).toFixed(2);
+
+          if (data.qr_simple_url && chkQrImage && chkQrImageWrap) {
+            chkQrImage.src = data.qr_simple_url;
+            chkQrImageWrap.classList.remove('is-hidden');
+            if (chkDownloadQrBtn) {
+              chkDownloadQrBtn.href = data.qr_simple_url;
+              chkDownloadQrBtn.download = 'QR-Pachabol-' + (data.identificador || 'pago') + '.png';
+              chkDownloadQrBtn.classList.remove('is-hidden');
+            }
+            if (chkQrStatusText) chkQrStatusText.textContent = 'QR generado. Escanea o descarga la imagen para pagar.';
+          } else {
+            if (chkQrImageWrap) chkQrImageWrap.classList.add('is-hidden');
+            if (chkDownloadQrBtn) chkDownloadQrBtn.classList.add('is-hidden');
+            if (chkQrStatusText) chkQrStatusText.textContent = 'Orden lista. Usa el botón de Pasarela Libélula para ver el QR o pagar.';
+          }
+
+          if (data.url_pasarela_pagos && chkLibelulaPayLink) {
+            chkLibelulaPayLink.href = data.url_pasarela_pagos;
+            chkLibelulaPayLink.classList.remove('is-hidden');
+          }
+
+          if (chkStepper2) {
+            chkStepper2.classList.remove('is-active');
+            chkStepper2.classList.add('is-done');
+          }
+          if (chkStepper3) {
+            chkStepper3.classList.add('is-active');
+          }
+
+          chkPaymentResultBox?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+          if (chkPollTimer) clearInterval(chkPollTimer);
+          chkPollTimer = setInterval(function () { verifyCheckoutPayment(false); }, 6000);
+        } catch (err) {
+          if (chkPayFeedback) {
+            chkPayFeedback.textContent = 'Error de conexión al comunicarse con Libélula.';
+            chkPayFeedback.className = 'auth-alert is-error';
+          }
+        } finally {
+          chkGeneratePayBtn.disabled = false;
+          chkGeneratePayBtn.innerHTML = origHtml;
+          refreshIcons();
+        }
+      });
+    }
+
+    renderCheckoutSummary();
   }
 })();

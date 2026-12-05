@@ -1,12 +1,17 @@
+@php
+  $footerWaDigits = preg_replace('/\D+/', '', (string) ($cms['recContactWhatsapp'] ?? '59176767729')) ?: '59176767729';
+  $footerEmail = $cms['recContactEmail'] ?? 'contacto@pachabol.com';
+  $footerCopy = $cms['recFooterCopy'] ?? 'Pachabol. Todos los derechos reservados.';
+@endphp
 <footer class="site-footer" id="contacto">
   <div class="footer-brand anim-up">
-    <img src="{{ asset('images/Logo moderno de Recursos Pachabol.png') }}" alt="Recursos Pachabol">
-    <p>Tu aliado en el acceso a recursos técnicos, normativas y herramientas editables para ingenieros y profesionales.</p>
+    <img src="{{ asset('images/Logo moderno de Recursos Pachabol.png') }}" alt="{{ $cms['recBrandName'] ?? 'Recursos Pachabol' }}">
+    <p>{{ $cms['recFooterDesc'] ?? 'Tu aliado en el acceso a recursos técnicos, normativas y herramientas especializadas para profesionales.' }}</p>
     <div class="social" aria-label="Redes sociales">
       <a href="https://www.facebook.com/pachaconsultingbolivia" target="_blank" rel="noopener" aria-label="Facebook"><i data-lucide="facebook" aria-hidden="true"></i></a>
       <a href="{{ route('home') }}#recursos" aria-label="Catálogo"><i data-lucide="layout-grid" aria-hidden="true"></i></a>
-      <a href="https://wa.me/59176767729" target="_blank" rel="noopener" aria-label="WhatsApp"><i data-lucide="message-circle" aria-hidden="true"></i></a>
-      <a href="mailto:contacto@pachabol.com" aria-label="Correo"><i data-lucide="mail" aria-hidden="true"></i></a>
+      <a href="https://wa.me/{{ $footerWaDigits }}" target="_blank" rel="noopener" aria-label="WhatsApp"><i data-lucide="message-circle" aria-hidden="true"></i></a>
+      <a href="mailto:{{ $footerEmail }}" aria-label="Correo"><i data-lucide="mail" aria-hidden="true"></i></a>
     </div>
   </div>
 
@@ -34,7 +39,7 @@
   </div>
 
   <div class="copyright">
-    <span>© {{ date('Y') }} Pachabol. Todos los derechos reservados.</span>
+    <span>{{ str_contains($footerCopy, '©') ? $footerCopy : ('© ' . date('Y') . ' ' . $footerCopy) }}</span>
     <span>Innovación y conocimiento para un futuro mejor <i data-lucide="leaf" aria-hidden="true"></i></span>
   </div>
 </footer>

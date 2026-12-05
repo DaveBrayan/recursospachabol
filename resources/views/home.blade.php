@@ -4,6 +4,18 @@
 @section('body_class', 'page-home')
 
 @section('content')
+@php
+  $heroImgPath = $cms['recHeroImg'] ?? 'images/hero-recursos-pro.jpg';
+  $heroImgUrl = str_starts_with($heroImgPath, 'http') ? $heroImgPath : asset(ltrim($heroImgPath, '/'));
+  $whyImgPath = $cms['recWhyImg'] ?? 'images/why-corporate-pachabol.jpg';
+  $whyImgUrl = str_starts_with($whyImgPath, 'http') ? $whyImgPath : asset(ltrim($whyImgPath, '/'));
+  $statRecRaw = $cms['recStatTotalRecursos'] ?? ('+' . ($totalCatalogo ?? 33));
+  $statRecNum = (int) (preg_replace('/\D+/', '', $statRecRaw) ?: ($totalCatalogo ?? 33));
+  $statArchRaw = $cms['recStatTotalArchivos'] ?? '+1,800';
+  $statArchNum = (int) (preg_replace('/\D+/', '', $statArchRaw) ?: 1800);
+  $statCatRaw = $cms['recStatTotalCategorias'] ?? '4';
+  $statCatNum = (int) (preg_replace('/\D+/', '', $statCatRaw) ?: 4);
+@endphp
 <section class="hero">
   <div class="hero-bg-wrap" aria-hidden="true">
     <div class="hero-orb hero-orb--1"></div>
@@ -11,9 +23,9 @@
   </div>
 
   <div class="hero-copy">
-    <span class="tag"><i data-lucide="graduation-cap" aria-hidden="true"></i> Aprende · Trabaja · Crece</span>
-    <h1>Recursos Digitales Especializados para Ingenieros</h1>
-    <p>Plantillas editables, normativas y herramientas técnicas listas para impulsar tu desarrollo profesional.</p>
+    <span class="tag"><i data-lucide="graduation-cap" aria-hidden="true"></i> {{ $cms['recHeroTag'] ?? 'Aprende · Trabaja · Crece' }}</span>
+    <h1>{{ $cms['recHeroTitle'] ?? 'Recursos Digitales Especializados' }}</h1>
+    <p>{{ $cms['recHeroDesc'] ?? 'Plantillas editables, normativas y herramientas técnicas listas para impulsar tu desarrollo profesional.' }}</p>
 
     {{-- Buscador AJAX en el Hero (dropdown por encima de stats) --}}
     <div class="hero-search-wrap">
@@ -21,7 +33,7 @@
                     inputId="heroSearchInput"
                     inputName="q"
                     clearId="heroSearchClear"
-                    placeholder="Buscar manuales, matrices IPER, EIA, BPM..."
+                    :placeholder="$cms['recHeroSearchPlaceholder'] ?? 'Buscar manuales, matrices IPER, EIA, BPM...'"
                     ariaLabel="Buscar recursos digitales"
                     ariaControls="heroSearchSuggestions"
                     btnClass="hero-search-btn" />
@@ -40,7 +52,7 @@
   <div class="hero-visual">
     <div class="hero-scene" id="heroScene">
       <img class="hero-art--full"
-           src="{{ asset('images/hero-recursos-pro.jpg') }}"
+           src="{{ $heroImgUrl }}"
            alt="Recursos técnicos 3D para ingenieros: planos, matrices Excel, casco y normativa">
 
       <div class="hero-float hero-float--kpi" data-depth="16">
@@ -72,7 +84,7 @@
           <i data-lucide="folder-check" aria-hidden="true"></i>
         </div>
         <div class="float-files-text">
-          <strong>+1,800 Archivos</strong>
+          <strong>{{ $statArchRaw }} Archivos</strong>
           <small>Word · Excel · PDF</small>
         </div>
       </div>
@@ -88,27 +100,27 @@
 <section class="stats anim-up" id="statsBar">
   <div class="stat">
     <span class="stat-icon"><i data-lucide="package" aria-hidden="true"></i></span>
-    <div><strong data-count="{{ $totalCatalogo ?? 33 }}" data-prefix="+">+{{ $totalCatalogo ?? 33 }}</strong><small>Recursos Especializados</small></div>
+    <div><strong data-count="{{ $statRecNum }}" data-prefix="+">{{ $statRecRaw }}</strong><small>Recursos Especializados</small></div>
   </div>
   <div class="stat">
     <span class="stat-icon"><i data-lucide="files" aria-hidden="true"></i></span>
-    <div><strong data-count="1800" data-prefix="+" data-comma="true">+1,800</strong><small>Archivos Disponibles</small></div>
+    <div><strong data-count="{{ $statArchNum }}" data-prefix="+" data-comma="true">{{ $statArchRaw }}</strong><small>Archivos Disponibles</small></div>
   </div>
   <div class="stat">
     <span class="stat-icon"><i data-lucide="star" aria-hidden="true"></i></span>
-    <div><strong data-count="4">4</strong><small>Categorías Técnicas</small></div>
+    <div><strong data-count="{{ $statCatNum }}">{{ $statCatRaw }}</strong><small>Categorías Técnicas</small></div>
   </div>
   <div class="stat">
     <span class="stat-icon"><i data-lucide="headphones" aria-hidden="true"></i></span>
-    <div><strong>Soporte 24/7</strong><small>Atención Profesional</small></div>
+    <div><strong>{{ $cms['recStatSoporte'] ?? 'Soporte 24/7' }}</strong><small>Atención Profesional</small></div>
   </div>
 </section>
 
 <section class="featured" id="recursos">
   <div class="section-heading">
     <div class="ornament anim-up">— ◇ —</div>
-    <h2 class="split-heading">Recursos Más Vendidos</h2>
-    <p class="anim-up">Los 3 packs favoritos y más descargados por ingenieros y especialistas para implementar de inmediato.</p>
+    <h2 class="split-heading">{{ $cms['recFeaturedTitle'] ?? 'Recursos Más Vendidos' }}</h2>
+    <p class="anim-up">{{ $cms['recFeaturedSubtitle'] ?? 'Los 3 packs favoritos y más descargados por especialistas para implementar de inmediato.' }}</p>
   </div>
 
   <div class="filters anim-up" id="categorias" role="group" aria-label="Filtrar por categoría">
@@ -155,9 +167,9 @@
     <div class="why-particles" id="whyParticles" aria-hidden="true"></div>
 
     <div class="why-banner-copy anim-left">
-      <span class="why-pill"><i data-lucide="sparkles" aria-hidden="true"></i> Respaldo Profesional</span>
-      <h2 class="split-heading">¿Por qué elegir Pachabol?</h2>
-      <p>Recursos técnicos actualizados, editables y verificados para elevar la calidad de tus proyectos de ingeniería y gestión.</p>
+      <span class="why-pill"><i data-lucide="shield-check" aria-hidden="true"></i> {{ $cms['recWhyPill'] ?? 'Respaldo Profesional' }}</span>
+      <h2 class="split-heading">{{ $cms['recWhyTitle'] ?? 'Recursos Pachabol' }}</h2>
+      <p>{{ $cms['recWhyDesc'] ?? 'Respaldado por los profesionales de la empresa Pachabol. Recursos técnicos actualizados y verificados para elevar la calidad de tus proyectos.' }}</p>
       <x-button variant="primary" size="md" :href="route('tienda')" iconRight="arrow-right">
         Explorar Tienda
       </x-button>
@@ -188,10 +200,13 @@
 
     <div class="why-banner-visual anim-right">
       <div class="why-portrait-frame">
-        <img src="{{ asset('images/why-engineer-pro.jpg') }}" alt="Ingeniero profesional con herramientas digitales Pachabol" loading="lazy">
+        <div class="why-portrait-logo-chip">
+          <img src="{{ asset('images/Logo moderno de Recursos Pachabol.png') }}" alt="Logo Pachabol">
+        </div>
+        <img class="why-portrait-photo" src="{{ $whyImgUrl }}" alt="Profesional de la empresa Pachabol con traje corporativo" loading="lazy">
         <div class="why-portrait-badge">
           <span class="why-live-dot" aria-hidden="true"></span>
-          <span>+1,800 Plantillas Editables</span>
+          <span>Profesionales Pachabol</span>
         </div>
       </div>
     </div>

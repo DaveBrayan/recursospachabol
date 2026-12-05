@@ -14,9 +14,9 @@
 
     <div class="store-hero-top">
       <div class="store-hero-copy">
-        <span class="tag"><i data-lucide="store" aria-hidden="true"></i> Catálogo Técnico Completo</span>
-        <h1>Tienda de Recursos Digitales</h1>
-        <p>Explora nuestros {{ $totalProductos }} packs digitales editables organizados en mosaico con su categoría distintiva.</p>
+        <span class="tag"><i data-lucide="store" aria-hidden="true"></i> {{ $cms['recStoreTag'] ?? 'Catálogo Técnico Completo' }}</span>
+        <h1>{{ $cms['recStoreTitle'] ?? 'Tienda de Recursos Digitales' }}</h1>
+        <p>{{ $cms['recStoreDesc'] ?? ('Explora nuestros ' . $totalProductos . ' packs digitales especializados organizados en mosaico con su categoría distintiva.') }}</p>
       </div>
 
       <div class="store-search-box">

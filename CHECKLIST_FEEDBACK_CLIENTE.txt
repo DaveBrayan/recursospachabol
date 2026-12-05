@@ -1,0 +1,75 @@
+================================================================================
+CHECKLIST DE MODIFICACIONES SOLICITADAS POR EL CLIENTE - RECURSOS PACHABOL
+Fuentes analizadas:
+  1) FEEDBACK SOBRE CONTENIDO.docx
+  2) FEEDBACK SOBRE EL DISEÑO.docx
+Fecha de relevamiento: 2026-12-05
+================================================================================
+
+--------------------------------------------------------------------------------
+1. HOME / PORTADA Y NAVEGACION GENERAL
+--------------------------------------------------------------------------------
+[x] Quitar "para Ingenieros" del titulo principal del Hero
+    (Actual: "Recursos Digitales Especializados para Ingenieros" -> dejar publico general).
+[x] Reorganizar menu lateral / hamburguesa: quitar los enlaces directos a
+    categorias (SYSO, Medio Ambiente, Inocuidad Alimentaria, Gestion Empresarial)
+    y añadir debajo de "Ver Tienda" la nueva seccion "Aportes de la Comunidad"
+    (contenido/recursos gratuitos), manteniendo luego Quienes Somos, FAQs y Contactos.
+    (Visibilidad estrictamente en movil <= 900px; oculto en desktop >= 901px).
+[x] Crear / habilitar seccion "Aportes de la Comunidad" (recursos gratuitos).
+[x] Seccion "¿Por que elegir Pachabol?": ajustar titulo/branding a "Recursos Pachabol".
+[x] En la seccion "Recursos Pachabol": agregar texto indicando que esta respaldada
+    por los profesionales de la empresa Pachabol.
+[x] Actualizar imagen de la persona en "Recursos Pachabol": usar una persona con
+    traje profesional y colocar el logo de Pachabol en la imagen.
+[x] Agregar nueva pregunta en FAQs sobre softwares requeridos para abrir los
+    recursos (Word, PDF, WinZip/ZIP, Photoshop, Illustrator, AutoCAD y otros segun archivo).
+
+--------------------------------------------------------------------------------
+2. DETALLE DE PRODUCTO ("VER DETALLES")
+--------------------------------------------------------------------------------
+[x] Corregir textos que dicen "100% Editable en Excel y Word" / "100% Editables",
+    ya que NO todos los archivos son editables (hay PDF, CAD, diseno, ZIP, etc.).
+[x] Agregar nota aclaratoria visible en la ficha de producto:
+    "(Ojo: no todos los recursos son editables)" / indicar formatos reales.
+[x] Redisenar el bloque "¿Que incluye este producto?": reemplazar las 4 tarjetas
+    pequenas fragmentadas por una ficha descriptiva unificada y completa (tipo
+    formato "Descripcion") que incluya:
+      - Descripcion comercial (que es y para que sirve).
+      - ¿Que incluye? (lista clara de entregables).
+      - Contenido tecnico del recurso (detalle especifico real de ese producto,
+        ej. los 13 puntos del PGSST, matriz IPER, carga de fuego, monitoreos, etc.).
+      - Beneficios (adaptabilidad, descarga inmediata, actualizaciones, soporte).
+[x] Mantener el carrusel de imagenes con zoom y la barra inferior de beneficios.
+[x] Incorporar en Beneficios la politica de actualizacion de recursos (cuando cambia
+    la normativa o se corrige algun documento).
+[x] Implementar indicador/etiqueta visible de "Actualizado" en el producto y/o
+    notificacion cuando un recurso adquirido reciba actualizaciones.
+
+--------------------------------------------------------------------------------
+3. MI PERFIL Y EXPLORADOR DE MATERIALES
+--------------------------------------------------------------------------------
+[x] Cambiar terminologia de "Facturas" / "Facturas y Recibos" a "Recibo" / "Recibos".
+[x] Compactar la vista de "Mis Recursos": mostrar menos informacion por tarjeta y
+    pasarlo a formato lista (similar al estilo limpio de Facturas/Recibos).
+[x] Agregar debajo de "Mis Recursos" una seccion de "Sugerencias / Temas relacionados".
+[x] Eliminar (u ocultar de la vista principal del perfil) el indicador de
+    "Total en Compras" (monto total gastado). Mantener los indicadores de cantidad
+    de recursos comprados y cantidad de archivos disponibles.
+[x] En el explorador de "Material" (carpetas y archivos del pack comprado):
+      [x] Agregar boton "Descargar Todo" (descarga completa en paquete/ZIP).
+      [x] Agregar checkboxes / seleccion multiple para descargar solo las carpetas
+          y archivos especificos que el cliente elija.
+
+--------------------------------------------------------------------------------
+4. CHECKOUT / FACTURACION / CONTACTO (PENDIENTE DEFINICION CON AREA EJECUTIVA)
+--------------------------------------------------------------------------------
+[ ] Confirmar con Area Ejecutiva el flujo de facturacion web: definir si las compras
+    en linea / pasarela emiten factura automatica o solo recibo y factura bajo solicitud,
+    para ajustar los campos de facturacion en Perfil y Checkout.
+[ ] Solicitar al Area Ejecutiva los datos oficiales actualizados de contacto:
+      [ ] Correo electronico oficial de atencion.
+      [ ] Numero de contacto / WhatsApp oficial.
+[ ] Definir con Area Tecnica / Capacitaciones el responsable de redactar y validar
+    las descripciones comerciales y el detalle tecnico real de cada recurso.
+================================================================================

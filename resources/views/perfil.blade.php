@@ -13,28 +13,6 @@
   <div class="store-hero-inner">
     <x-breadcrumb current="Mi Perfil" class="breadcrumb--store" />
 
-    @if ($isGuestPreview)
-      <div class="profile-guest-banner" id="profileGuestBanner">
-        <div class="profile-guest-copy">
-          <span class="profile-guest-pill"><i data-lucide="sparkles" aria-hidden="true"></i> Vista Previa de Comprador</span>
-          <p>Estás explorando una demostración completa de <strong>Mi Perfil</strong>. Inicia sesión con tu cuenta o entra en un clic como cliente comprador para gestionar tus propios recursos y facturas.</p>
-        </div>
-        <div class="profile-guest-actions">
-          <button type="button" class="btn btn-secondary btn-sm" id="profileOpenLoginBtn">
-            <i data-lucide="log-in" aria-hidden="true"></i>
-            <span>Iniciar Sesión</span>
-          </button>
-          <form method="POST" action="{{ route('perfil.demo') }}" class="inline-form">
-            @csrf
-            <button type="submit" class="btn btn-primary btn-sm" id="profileDemoLoginBtn">
-              <i data-lucide="user-check" aria-hidden="true"></i>
-              <span>Entrar como Cliente Demo</span>
-            </button>
-          </form>
-        </div>
-      </div>
-    @endif
-
     <div class="profile-header-grid">
       <div class="profile-identity-card spotlight-card">
         <div class="profile-identity-top">
@@ -43,7 +21,7 @@
             <div class="profile-badges-row">
               <span class="profile-verified-badge">
                 <i data-lucide="badge-check" aria-hidden="true"></i>
-                <span>{{ $isGuestPreview ? 'Perfil Demo Verificado' : 'Comprador Verificado' }}</span>
+                <span>Comprador Verificado</span>
               </span>
               <span class="profile-member-since">Miembro desde {{ $profile['member_since'] }}</span>
             </div>
@@ -53,6 +31,18 @@
               <span>{{ $profile['email'] }}</span>
             </p>
           </div>
+          @auth
+            <div class="profile-identity-top-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="editProfileToggleBtn" aria-expanded="false" aria-controls="profileEditFormWrap">
+                <i data-lucide="pencil" aria-hidden="true"></i>
+                <span>Editar Perfil</span>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm js-logout-btn" id="profileLogoutBtn">
+                <i data-lucide="log-out" aria-hidden="true"></i>
+                <span>Cerrar Sesión</span>
+              </button>
+            </div>
+          @endauth
         </div>
 
         <div class="profile-details-chips">
@@ -88,10 +78,10 @@
 
         <div class="profile-card-actions" role="tablist" aria-label="Secciones de Mi Perfil">
           <button type="button"
-                  class="btn btn-primary btn-sm profile-view-tab is-active"
+                  class="btn {{ $activeTab === 'recursos' ? 'btn-primary is-active' : 'btn-outline' }} btn-sm profile-view-tab"
                   id="tabBtnRecursos"
                   role="tab"
-                  aria-selected="true"
+                  aria-selected="{{ $activeTab === 'recursos' ? 'true' : 'false' }}"
                   aria-controls="tabPanelRecursos"
                   data-profile-tab="recursos">
             <i data-lucide="layout-grid" aria-hidden="true"></i>
@@ -99,22 +89,27 @@
             <span class="profile-inline-count">{{ $stats['total_packs'] }}</span>
           </button>
           <button type="button"
-                  class="btn btn-outline btn-sm profile-view-tab"
+                  class="btn {{ $activeTab === 'facturas' ? 'btn-primary is-active' : 'btn-outline' }} btn-sm profile-view-tab"
                   id="tabBtnFacturas"
                   role="tab"
-                  aria-selected="false"
+                  aria-selected="{{ $activeTab === 'facturas' ? 'true' : 'false' }}"
                   aria-controls="tabPanelFacturas"
                   data-profile-tab="facturas">
             <i data-lucide="receipt" aria-hidden="true"></i>
-            <span>Facturas y Recibos</span>
+            <span>Recibos</span>
             <span class="profile-inline-count">{{ $stats['total_invoices'] }}</span>
           </button>
-          @auth
-            <button type="button" class="btn btn-secondary btn-sm" id="editProfileToggleBtn" aria-expanded="false" aria-controls="profileEditFormWrap">
-              <i data-lucide="pencil" aria-hidden="true"></i>
-              <span>Editar Perfil</span>
-            </button>
-          @endauth
+          <button type="button"
+                  class="btn {{ $activeTab === 'aportar' ? 'btn-primary is-active' : 'btn-outline' }} btn-sm profile-view-tab"
+                  id="tabBtnAportar"
+                  role="tab"
+                  aria-selected="{{ $activeTab === 'aportar' ? 'true' : 'false' }}"
+                  aria-controls="tabPanelAportar"
+                  data-profile-tab="aportar">
+            <i data-lucide="upload-cloud" aria-hidden="true"></i>
+            <span>Aportar a Comunidad</span>
+            <span class="profile-inline-count" id="userContributionsCount">{{ $userContributions->count() }}</span>
+          </button>
         </div>
 
         @auth
@@ -158,34 +153,36 @@
         @endauth
       </div>
 
-      <div class="profile-stats-panel">
-        <div class="profile-stat-card">
-          <span class="stat-icon"><i data-lucide="package-check" aria-hidden="true"></i></span>
-          <div>
-            <strong>{{ $stats['total_packs'] }}</strong>
-            <small>Recursos Comprados</small>
+      <div class="profile-stats-panel profile-stats-panel--compact">
+        <div class="profile-stat-card profile-stat-card--row">
+          <div class="profile-stat-row-left">
+            <span class="stat-icon"><i data-lucide="package-check" aria-hidden="true"></i></span>
+            <div>
+              <small>Recursos Comprados</small>
+              <span class="profile-stat-sub">En tu biblioteca personal</span>
+            </div>
           </div>
+          <strong>{{ $stats['total_packs'] }}</strong>
         </div>
-        <div class="profile-stat-card">
-          <span class="stat-icon"><i data-lucide="files" aria-hidden="true"></i></span>
-          <div>
-            <strong>{{ $stats['total_files'] }}</strong>
-            <small>Archivos en Carpetas</small>
+        <div class="profile-stat-card profile-stat-card--row">
+          <div class="profile-stat-row-left">
+            <span class="stat-icon"><i data-lucide="files" aria-hidden="true"></i></span>
+            <div>
+              <small>Archivos en Carpetas</small>
+              <span class="profile-stat-sub">Listos para descargar 24/7</span>
+            </div>
           </div>
+          <strong>{{ $stats['total_files'] }}</strong>
         </div>
-        <div class="profile-stat-card">
-          <span class="stat-icon"><i data-lucide="receipt" aria-hidden="true"></i></span>
-          <div>
-            <strong>{{ $stats['total_invoices'] }}</strong>
-            <small>Facturas / Recibos</small>
+        <div class="profile-stat-card profile-stat-card--row">
+          <div class="profile-stat-row-left">
+            <span class="stat-icon"><i data-lucide="receipt" aria-hidden="true"></i></span>
+            <div>
+              <small>Recibos</small>
+              <span class="profile-stat-sub">Comprobantes emitidos</span>
+            </div>
           </div>
-        </div>
-        <div class="profile-stat-card">
-          <span class="stat-icon"><i data-lucide="wallet" aria-hidden="true"></i></span>
-          <div>
-            <strong class="js-price-bob" data-bob="{{ $stats['total_spent_bob'] }}">Bs. {{ $stats['total_spent_bob'] }}</strong>
-            <small>Total en Compras</small>
-          </div>
+          <strong>{{ $stats['total_invoices'] }}</strong>
         </div>
       </div>
     </div>
@@ -193,7 +190,7 @@
 </section>
 
 {{-- PESTAÑA 1: MIS RECURSOS (CARDS ESTILO HOME + EXPLORADOR DE CARPETAS AL HACER CLIC EN REVISAR) --}}
-<section class="profile-section" id="tabPanelRecursos" role="tabpanel" aria-labelledby="tabBtnRecursos">
+<section class="profile-section {{ $activeTab === 'recursos' ? '' : 'is-hidden' }}" id="tabPanelRecursos" role="tabpanel" aria-labelledby="tabBtnRecursos">
   <div id="profileMosaicView">
     <div class="profile-section-head">
       <div>
@@ -211,21 +208,12 @@
       <div class="profile-empty-state">
         <i data-lucide="folder-plus" aria-hidden="true"></i>
         <h3>Aún no tienes recursos comprados en esta cuenta</h3>
-        <p>Explora nuestra tienda digital para adquirir tus packs o carga recursos de muestra para probar el explorador por carpetas.</p>
+        <p>Explora nuestra tienda digital para adquirir tus packs y acceder a tus descargas.</p>
         <div class="profile-empty-actions">
           <a href="{{ route('tienda') }}" class="btn btn-primary btn-md">
             <i data-lucide="store" aria-hidden="true"></i>
             <span>Ir a la Tienda</span>
           </a>
-          @auth
-            <form method="POST" action="{{ route('api.perfil.cargar-demo') }}">
-              @csrf
-              <button type="submit" class="btn btn-outline btn-md" id="loadDemoPurchasesBtn">
-                <i data-lucide="sparkles" aria-hidden="true"></i>
-                <span>Cargar Compras de Muestra</span>
-              </button>
-            </form>
-          @endauth
         </div>
       </div>
     @else
@@ -238,58 +226,105 @@
         ];
       @endphp
 
-      <div class="cards cards--bestsellers" id="purchasedMosaicGrid">
+      <div class="profile-resources-list" id="purchasedMosaicGrid">
         @foreach ($purchasedResources as $recurso)
           @php
             $storeCat = $recurso['store_category'] ?? 'syso';
             $catStyle = $themeMap[$storeCat] ?? ['class' => 'cat-syso', 'icon' => 'layers'];
           @endphp
-          <article class="card spotlight-card tilt-card anim-card {{ $catStyle['class'] }} card--bestseller showcase-card profile-simple-card"
-                   data-slug="{{ $recurso['slug'] }}">
-            <div class="bento-media-wrap">
-              <div class="bento-price-cutout">
-                <div class="bento-price-pill">
-                  <span class="price">{{ $recurso['files_total'] }} arch.</span>
-                </div>
+          <article class="profile-resource-row spotlight-card {{ $catStyle['class'] }}" data-slug="{{ $recurso['slug'] }}">
+            <button type="button"
+                    class="profile-resource-thumb js-open-explorer-pack"
+                    data-slug="{{ $recurso['slug'] }}"
+                    aria-label="Revisar material de {{ $recurso['full_title'] }}">
+              <img src="{{ asset($recurso['card_img']) }}" alt="{{ $recurso['card_alt'] }}" loading="lazy">
+            </button>
+
+            <div class="profile-resource-info">
+              <div class="profile-resource-badges">
+                <span class="card-cat-pill {{ $catStyle['class'] }}">
+                  <i data-lucide="{{ $catStyle['icon'] }}" aria-hidden="true"></i>
+                  <span>{{ $recurso['category'] }}</span>
+                </span>
+                <span class="profile-res-files-chip">{{ $recurso['files_total'] }} archivos</span>
+                <span class="profile-res-date-chip">Adquirido {{ $recurso['purchased_at'] }}</span>
+                @if (!empty($recurso['is_updated']))
+                  <span class="profile-res-updated-chip" title="Normativa y documentos revisados">
+                    <i data-lucide="refresh-cw" aria-hidden="true"></i>
+                    <span>Actualizado</span>
+                  </span>
+                @endif
               </div>
-
-              <span class="card-discount bento-discount card-purchased-badge">
-                <i data-lucide="check-circle-2" aria-hidden="true"></i>
-                <span>ADQUIRIDO</span>
-              </span>
-
-              <button type="button"
-                      class="bento-img-link bento-img-trigger js-open-explorer-pack"
-                      data-slug="{{ $recurso['slug'] }}"
-                      aria-label="Revisar carpetas de {{ $recurso['full_title'] }}">
-                <img src="{{ asset($recurso['card_img']) }}" alt="{{ $recurso['card_alt'] }}" loading="lazy">
-              </button>
-
-              <div class="bento-promo-bar">
-                <i data-lucide="zap" aria-hidden="true"></i>
-                <span>Acceso 24/7 · Carpetas Listas</span>
-              </div>
+              <h3>{{ $recurso['full_title'] }}</h3>
             </div>
 
-            <div class="bento-body">
-              <div class="bento-tags">
-                <span class="bento-tag">{{ $recurso['category'] }}</span>
-                <span class="bento-tag">{{ $recurso['files_count'] }}</span>
-              </div>
-
-              <h3 class="bento-profile-title">{{ $recurso['full_title'] }}</h3>
-
-              <div class="bento-actions bento-actions--single">
-                <button type="button"
-                        class="btn btn-primary btn-sm btn-block js-open-explorer-pack"
-                        data-slug="{{ $recurso['slug'] }}">
-                  <i data-lucide="folder-open" aria-hidden="true"></i>
-                  <span>Revisar</span>
-                </button>
-              </div>
+            <div class="profile-resource-actions">
+              <a href="{{ route('perfil.descargar-pack', $recurso['slug']) }}"
+                 class="btn btn-outline btn-sm"
+                 title="Descargar todo el recurso en ZIP">
+                <i data-lucide="package" aria-hidden="true"></i>
+                <span>Descargar Todo</span>
+              </a>
+              <button type="button"
+                      class="btn btn-primary btn-sm js-open-explorer-pack"
+                      data-slug="{{ $recurso['slug'] }}">
+                <i data-lucide="folder-open" aria-hidden="true"></i>
+                <span>Revisar</span>
+              </button>
             </div>
           </article>
         @endforeach
+      </div>
+    @endif
+
+    {{-- SUGERENCIAS DE TEMAS RELACIONADOS DEBAJO DE MIS RECURSOS --}}
+    @if (!empty($relatedSuggestions))
+      <div class="profile-suggestions-block" id="profileSuggestionsSection">
+        <div class="profile-section-head profile-suggestions-head">
+          <div>
+            <span class="tag"><i data-lucide="sparkles" aria-hidden="true"></i> Recomendaciones para ti</span>
+            <h3>Sugerencias y Temas Relacionados</h3>
+            <p>Complementa tu biblioteca técnica con recursos relacionados.</p>
+          </div>
+          <a href="{{ route('tienda') }}" class="btn btn-outline btn-sm">
+            <span>Ver Catálogo</span>
+            <i data-lucide="arrow-right" aria-hidden="true"></i>
+          </a>
+        </div>
+
+        <div class="profile-suggestions-grid">
+          @foreach ($relatedSuggestions as $sug)
+            @php
+              $sugCat = $sug['store_category'] ?? 'syso';
+              $sugStyle = $themeMap[$sugCat] ?? ['class' => 'cat-syso', 'icon' => 'layers'];
+            @endphp
+            <article class="card spotlight-card profile-suggestion-card {{ $sugStyle['class'] }}">
+              <div class="profile-suggestion-top">
+                <img src="{{ asset($sug['card_img']) }}" alt="{{ $sug['card_alt'] }}" loading="lazy">
+                <div>
+                  <span class="card-cat-pill {{ $sugStyle['class'] }}">{{ $sug['category'] }}</span>
+                  <strong class="profile-suggestion-price js-price-bob" data-bob="{{ number_format($sug['price_bob'], 2, '.', '') }}">
+                    Bs. {{ number_format($sug['price_bob'], 2, '.', '') }}
+                  </strong>
+                </div>
+              </div>
+              <h4>{{ $sug['full_title'] }}</h4>
+              <div class="profile-suggestion-actions">
+                <a href="{{ route('detalle', $sug['slug']) }}" class="btn btn-outline btn-sm">Ver Detalles</a>
+                <button type="button"
+                        class="btn btn-primary btn-sm js-add-cart"
+                        data-slug="{{ $sug['slug'] }}"
+                        data-title="{{ $sug['full_title'] }}"
+                        data-category="{{ $sug['category'] }}"
+                        data-img="{{ asset($sug['card_img']) }}"
+                        data-price="{{ number_format($sug['price_bob'], 2, '.', '') }}">
+                  <i data-lucide="shopping-cart" aria-hidden="true"></i>
+                  <span>Agregar</span>
+                </button>
+              </div>
+            </article>
+          @endforeach
+        </div>
       </div>
     @endif
   </div>
@@ -310,7 +345,9 @@
     @if (!empty($folderTrees))
       <div class="folder-explorer-shell"
            id="folderExplorerApp"
-           data-download-base="{{ url('/mi-perfil/descargar') }}">
+           data-download-base="{{ url('/mi-perfil/descargar') }}"
+           data-pack-zip-base="{{ url('/mi-perfil/descargar-pack') }}"
+           data-selected-zip-url="{{ route('perfil.descargar-seleccion') }}">
         <div class="explorer-toolbar">
           <div class="explorer-nav-controls">
             <button type="button" class="explorer-tool-btn" id="explorerHomeBtn" title="Ir a la carpeta raíz del recurso">
@@ -326,6 +363,10 @@
           <nav class="explorer-breadcrumb" id="explorerBreadcrumb" aria-label="Ruta de carpeta actual"></nav>
 
           <div class="explorer-right-tools">
+            <a href="#" class="btn btn-primary btn-sm" id="explorerDownloadAllBtn" title="Descargar todo el recurso en ZIP">
+              <i data-lucide="package" aria-hidden="true"></i>
+              <span>Descargar Todo</span>
+            </a>
             <div class="explorer-search-wrap">
               <i data-lucide="search" aria-hidden="true"></i>
               <input type="search" id="explorerSearchInput" placeholder="Buscar archivo o carpeta..." aria-label="Buscar dentro del explorador">
@@ -340,6 +381,25 @@
             </div>
           </div>
         </div>
+
+        <div class="explorer-selection-bar" id="explorerSelectionBar">
+          <label class="explorer-select-all-label">
+            <input type="checkbox" id="explorerSelectAllCheckbox">
+            <span>Seleccionar carpetas y archivos visibles</span>
+          </label>
+          <div class="explorer-selection-actions">
+            <span class="explorer-selected-count" id="explorerSelectedCount">0 seleccionado(s)</span>
+            <button type="button" class="btn btn-outline btn-sm is-hidden" id="explorerClearSelBtn">Limpiar</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="explorerDownloadSelectedBtn" disabled>
+              <i data-lucide="download" aria-hidden="true"></i>
+              <span>Descargar Seleccionados (.zip)</span>
+            </button>
+          </div>
+        </div>
+
+        <form method="POST" action="{{ route('perfil.descargar-seleccion') }}" id="explorerZipForm" class="is-hidden">
+          @csrf
+        </form>
 
         <div class="explorer-workspace">
           <aside class="explorer-sidebar" aria-label="Árbol de carpetas">
@@ -386,20 +446,20 @@
   </div>
 </section>
 
-{{-- PESTAÑA 2: FACTURAS Y RECIBOS CON DETALLES --}}
-<section class="profile-section is-hidden" id="tabPanelFacturas" role="tabpanel" aria-labelledby="tabBtnFacturas">
+{{-- PESTAÑA 2: RECIBOS DE COMPRA CON DETALLES --}}
+<section class="profile-section {{ $activeTab === 'facturas' ? '' : 'is-hidden' }}" id="tabPanelFacturas" role="tabpanel" aria-labelledby="tabBtnFacturas">
   <div class="profile-section-head">
     <div>
       <span class="tag"><i data-lucide="receipt" aria-hidden="true"></i> Comprobantes de Pago</span>
-      <h2>Facturas y Recibos Detallados</h2>
-      <p>Consulta el detalle de cada compra, métodos de pago, cupones aplicados y descarga o imprime tus comprobantes.</p>
+      <h2>Recibos de Compra</h2>
+      <p>Consulta el detalle de cada compra, métodos de pago, cupones aplicados y descarga o imprime tus recibos.</p>
     </div>
   </div>
 
   @if (empty($invoices))
     <div class="profile-empty-state profile-empty-state--compact">
       <i data-lucide="receipt" aria-hidden="true"></i>
-      <p>Aún no tienes facturas ni recibos emitidos.</p>
+      <p>Aún no tienes recibos emitidos.</p>
     </div>
   @else
     <div class="invoices-list" id="invoicesList">
@@ -468,7 +528,7 @@
               @if ((float) $inv['discount_bob'] > 0)
                 <span class="discount-txt">Descuento: <strong class="js-price-bob" data-bob="{{ $inv['discount_bob'] }}">- Bs. {{ $inv['discount_bob'] }}</strong></span>
               @endif
-              <span>Facturado a: <strong>{{ $inv['billing_name'] }} (NIT/CI: {{ $inv['billing_nit'] }})</strong></span>
+              <span>Emitido a: <strong>{{ $inv['billing_name'] }} (NIT/CI: {{ $inv['billing_nit'] }})</strong></span>
             </div>
 
             <div class="invoice-actions">
@@ -494,11 +554,147 @@
   @endif
 </section>
 
-{{-- MODAL DETALLE DE FACTURA / RECIBO --}}
+{{-- PESTAÑA 3: APORTAR MATERIAL A LA COMUNIDAD (SIN IMAGEN) --}}
+<section class="profile-section {{ $activeTab === 'aportar' ? '' : 'is-hidden' }}" id="tabPanelAportar" role="tabpanel" aria-labelledby="tabBtnAportar">
+  <div class="profile-section-head">
+    <div>
+      <span class="tag"><i data-lucide="gift" aria-hidden="true"></i> Comunidad Pachabol</span>
+      <h2>Enviar Aporte a la Comunidad</h2>
+      <p>Comparte guías, formatos o planillas gratuitas. Tu archivo pasará por revisión del administrador y se publicará con tu nombre una vez aprobado.</p>
+    </div>
+    <a href="{{ route('comunidad') }}" class="btn btn-outline btn-sm">
+      <i data-lucide="external-link" aria-hidden="true"></i>
+      <span>Ver Aportes Publicados</span>
+    </a>
+  </div>
+
+  <div class="contrib-workspace">
+      <form class="card spotlight-card contrib-form-card"
+            id="communityUploadForm"
+            action="{{ route('api.perfil.aportes.store') }}"
+            enctype="multipart/form-data"
+            novalidate>
+        <div class="contrib-form-head">
+          <span class="tag"><i data-lucide="file-plus-2" aria-hidden="true"></i> Revisión del Administrador · Sin Imagen</span>
+          <h3>Crear Aporte Gratuito</h3>
+        </div>
+
+        <div class="auth-alert is-hidden" id="contribFeedback" role="alert"></div>
+
+        <div class="form-field">
+          <label for="contribTitle">Título del aporte / recurso *</label>
+          <input type="text" id="contribTitle" name="title" placeholder="Ej. Matriz Básica de Evaluación Ergonómica" required>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="contribArea">Categoría / Área *</label>
+            <select id="contribArea" name="area" required>
+              <option value="syso">SYSO · Seguridad</option>
+              <option value="medio-ambiente">Medio Ambiente</option>
+              <option value="inocuidad">Inocuidad Alimentaria</option>
+              <option value="gestion">Gestión Empresarial</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="contribFormat">Formato / Software *</label>
+            <select id="contribFormat" name="format_label" required>
+              <option value="Excel (.xlsx)">Excel (.xlsx)</option>
+              <option value="Word (.docx)">Word (.docx)</option>
+              <option value="PDF">PDF</option>
+              <option value="CSV / Excel">CSV / Excel</option>
+              <option value="AutoCAD (.dwg)">AutoCAD (.dwg)</option>
+              <option value="ZIP / WinRAR">ZIP / WinRAR</option>
+              <option value="PowerPoint (.pptx)">PowerPoint (.pptx)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="contribAuthor">Nombre público (aparecerá como "Subido por") *</label>
+          <input type="text" id="contribAuthor" name="author_name" value="{{ auth()->user()->name }}" required>
+        </div>
+
+        <div class="form-field">
+          <label for="contribDescription">Descripción breve del aporte *</label>
+          <textarea id="contribDescription" name="description" rows="3" placeholder="Describe qué incluye el documento y en qué ayuda..." required></textarea>
+        </div>
+
+        <div class="form-field">
+          <label for="contribFile">Archivo a compartir * <small>(PDF, Word, Excel, CSV, ZIP, PPT, DWG — máx. 25 MB, sin imagen)</small></label>
+          <label class="contrib-file-drop" for="contribFile">
+            <i data-lucide="upload-cloud" aria-hidden="true"></i>
+            <span id="contribFileLabel">Haz clic para seleccionar el archivo desde tu dispositivo</span>
+            <input type="file" id="contribFile" name="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.zip,.rar,.ppt,.pptx,.txt,.dwg,.dxf,.odt,.ods" required>
+          </label>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-lg btn-block" id="contribSubmitBtn">
+          <i data-lucide="send" aria-hidden="true"></i>
+          <span>Publicar Aporte en la Comunidad</span>
+        </button>
+      </form>
+
+      <div class="card spotlight-card contrib-list-card">
+        <div class="contrib-form-head">
+          <span class="tag"><i data-lucide="folder-heart" aria-hidden="true"></i> Tus Publicaciones</span>
+          <h3>Mis Aportes Enviados</h3>
+        </div>
+
+        <div class="contrib-empty {{ $userContributions->isEmpty() ? '' : 'is-hidden' }}" id="myContributionsEmpty">
+          <i data-lucide="inbox" aria-hidden="true"></i>
+          <p>Aún no publicaste aportes en la comunidad. Completa el formulario para compartir el primero.</p>
+        </div>
+
+        <div class="contrib-list" id="myContributionsList">
+          @foreach ($userContributions as $contrib)
+            @php
+              $cStatus = $contrib->status ?? ($contrib->is_active ? 'aprobado' : 'pendiente');
+              $statusBadge = match($cStatus) {
+                'aprobado' => ['label' => 'Aprobado y publicado', 'class' => 'contrib-badge--approved'],
+                'rechazado' => ['label' => 'Rechazado', 'class' => 'contrib-badge--rejected'],
+                default => ['label' => 'Pendiente de aprobación', 'class' => 'contrib-badge--pending'],
+              };
+            @endphp
+            <article class="contrib-item" data-contrib-id="{{ $contrib->id }}">
+              <div class="contrib-item-main">
+                <div class="contrib-item-badges">
+                  <span class="contrib-badge">{{ $contrib->area_label }}</span>
+                  <span class="contrib-badge contrib-badge--fmt">{{ $contrib->format_label }}</span>
+                  <span class="contrib-badge {{ $statusBadge['class'] }}">{{ $statusBadge['label'] }}</span>
+                </div>
+                <strong>{{ $contrib->title }}</strong>
+                <small>Subido por: {{ $contrib->author_name }} · {{ $contrib->original_filename }}</small>
+                @if ($cStatus === 'rechazado' && !empty($contrib->moderation_note))
+                  <small class="contrib-note">Motivo: {{ $contrib->moderation_note }}</small>
+                @endif
+              </div>
+              <div class="contrib-item-actions">
+                @if ($cStatus === 'aprobado')
+                  <a href="{{ route('comunidad.descargar', $contrib->slug) }}" class="btn btn-outline btn-sm" title="Descargar">
+                    <i data-lucide="download" aria-hidden="true"></i>
+                  </a>
+                @endif
+                <button type="button"
+                        class="btn btn-outline btn-sm js-delete-contrib"
+                        data-url="{{ route('api.perfil.aportes.destroy', $contrib->id) }}"
+                        data-id="{{ $contrib->id }}"
+                        title="Eliminar aporte">
+                  <i data-lucide="trash-2" aria-hidden="true"></i>
+                </button>
+              </div>
+            </article>
+          @endforeach
+        </div>
+      </div>
+    </div>
+</section>
+
+{{-- MODAL DETALLE DE RECIBO --}}
 <div class="invoice-modal is-hidden" id="invoiceModal" role="dialog" aria-modal="true" aria-labelledby="invoiceModalTitle" aria-hidden="true">
   <div class="invoice-modal-backdrop" id="invoiceModalBackdrop"></div>
   <div class="invoice-modal-dialog" id="printableInvoiceArea">
-    <button type="button" class="invoice-modal-close" id="invoiceModalClose" aria-label="Cerrar detalle de factura">
+    <button type="button" class="invoice-modal-close" id="invoiceModalClose" aria-label="Cerrar detalle de recibo">
       <i data-lucide="x" aria-hidden="true"></i>
     </button>
 
@@ -512,7 +708,7 @@
         </div>
       </div>
       <div class="invoice-doc-number">
-        <span class="invoice-doc-label">COMPROBANTE DIGITAL</span>
+        <span class="invoice-doc-label">RECIBO DIGITAL</span>
         <h3 id="invoiceModalTitle">REC-2026-00000</h3>
         <small id="invoiceModalAuth">Autorización: AUTH-PB-000000</small>
       </div>

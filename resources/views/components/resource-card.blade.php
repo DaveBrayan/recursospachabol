@@ -45,7 +45,7 @@
 
     <div class="bento-promo-bar">
       <i data-lucide="zap" aria-hidden="true"></i>
-      <span>Descarga Inmediata · 100% Editable</span>
+      <span>Descarga Inmediata · Material Verificado</span>
     </div>
   </div>
 

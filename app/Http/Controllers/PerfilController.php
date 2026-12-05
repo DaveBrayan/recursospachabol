@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CommunityContribution;
 use App\Models\User;
 use App\Services\CatalogoRecursosService;
 use Illuminate\Http\JsonResponse;
@@ -9,6 +10,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -19,60 +22,38 @@ class PerfilController extends Controller
     }
 
     /**
-     * Página de Mi Perfil del comprador: mosaico de compras, explorador por carpetas y facturas.
+     * Página de Mi Perfil del comprador: solo cuentas creadas e iniciadas en sesión.
      */
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
     {
-        $catalogo = $this->catalogoService->catalogo();
         $user = Auth::user();
+        if (!$user) {
+            return redirect()->route('home');
+        }
+
+        $catalogo = $this->catalogoService->catalogo();
         $isGuestPreview = false;
 
-        if ($user) {
-            $orders = $user->orders()->with('items')->get();
-            $profile = [
-                'name' => $user->name,
-                'email' => $user->email,
-                'phone' => $user->phone ?: '+591 76767729',
-                'company' => $user->company ?: 'Profesional Independiente',
-                'nit' => $user->nit ?: 'Sin registrar',
-                'city' => $user->city ?: 'Bolivia',
-                'member_since' => $user->created_at?->format('d/m/Y') ?? date('d/m/Y'),
-            ];
-        } else {
-            $isGuestPreview = true;
-            $demoUser = User::where('email', 'carlos@pachabol.com')->with('orders.items')->first();
-
-            if ($demoUser && $demoUser->orders->isNotEmpty()) {
-                $orders = $demoUser->orders;
-                $profile = [
-                    'name' => $demoUser->name,
-                    'email' => $demoUser->email,
-                    'phone' => $demoUser->phone ?: '+591 76767729',
-                    'company' => $demoUser->company ?: 'Consultora Técnica Andina SRL',
-                    'nit' => $demoUser->nit ?: '4829103018',
-                    'city' => $demoUser->city ?: 'La Paz, Bolivia',
-                    'member_since' => $demoUser->created_at?->format('d/m/Y') ?? '15/01/2026',
-                ];
-            } else {
-                $orders = $this->buildFallbackPreviewOrders($catalogo);
-                $profile = [
-                    'name' => 'Ing. Carlos Mendoza',
-                    'email' => 'carlos@pachabol.com',
-                    'phone' => '+591 76767729',
-                    'company' => 'Consultora Técnica Andina SRL',
-                    'nit' => '4829103018',
-                    'city' => 'La Paz, Bolivia',
-                    'member_since' => '15/01/2026',
-                ];
-            }
-        }
+        $orders = $user->orders()->with('items')->get();
+        $profile = [
+            'name' => $user->name,
+            'email' => $user->email,
+            'phone' => $user->phone ?: '+591 76767729',
+            'company' => $user->company ?: 'Profesional Independiente',
+            'nit' => $user->nit ?: 'Sin registrar',
+            'city' => $user->city ?: 'Bolivia',
+            'member_since' => $user->created_at?->format('d/m/Y') ?? date('d/m/Y'),
+        ];
 
         $purchasedMap = [];
         $invoices = [];
         $totalSpentBob = 0.0;
 
         foreach ($orders as $order) {
-            $totalSpentBob += (float) $order->total_bob;
+            $isPaidOrder = ($order->status ?? 'Pagado') === 'Pagado';
+            if ($isPaidOrder) {
+                $totalSpentBob += (float) $order->total_bob;
+            }
             $invoiceItems = [];
 
             foreach ($order->items as $item) {
@@ -87,7 +68,7 @@ class PerfilController extends Controller
                     'subtotal_bob' => number_format((float) $item->subtotal_bob, 2, '.', ''),
                 ];
 
-                if ($prod && !isset($purchasedMap[$slug])) {
+                if ($isPaidOrder && $prod && !isset($purchasedMap[$slug])) {
                     $tree = $this->catalogoService->buildFolderTreeForProduct($prod);
                     $filesTotal = $this->catalogoService->countFilesInNode($tree);
 
@@ -142,59 +123,160 @@ class PerfilController extends Controller
             $initials = 'RP';
         }
 
+        $userContributions = $user ? $user->contributions()->latest()->get() : collect();
+        $reqTab = (string) $request->query('tab', 'recursos');
+        $activeTab = in_array($reqTab, ['recursos', 'facturas', 'aportar'], true) ? $reqTab : 'recursos';
+
+        // Sugerencias de temas relacionados (recursos no comprados aún, priorizando categorías adquiridas)
+        $purchasedSlugs = array_keys($purchasedMap);
+        $purchasedCategories = array_values(array_unique(array_map(
+            fn(array $r) => (string) ($r['store_category'] ?? ''),
+            $purchasedResources
+        )));
+
+        $candidatePool = array_values(array_filter(
+            $catalogo,
+            fn(array $prod) => !in_array($prod['slug'], $purchasedSlugs, true)
+        ));
+
+        usort($candidatePool, function (array $a, array $b) use ($purchasedCategories) {
+            $aMatch = in_array($a['store_category'] ?? '', $purchasedCategories, true) ? 1 : 0;
+            $bMatch = in_array($b['store_category'] ?? '', $purchasedCategories, true) ? 1 : 0;
+            if ($aMatch !== $bMatch) {
+                return $bMatch <=> $aMatch;
+            }
+            return ($b['featured'] ?? false) <=> ($a['featured'] ?? false);
+        });
+
+        $relatedSuggestions = array_slice($candidatePool, 0, 4);
+
         return view('perfil', compact(
-            'isGuestPreview',
             'profile',
             'initials',
             'purchasedResources',
             'folderTrees',
             'invoices',
-            'stats'
+            'stats',
+            'userContributions',
+            'activeTab',
+            'relatedSuggestions'
         ));
     }
 
     /**
-     * Acceso rápido de demostración como cliente comprador verificado.
+     * Publica un nuevo aporte gratuito para la comunidad desde Mi Perfil (sin imagen).
      */
-    public function demoLogin(Request $request): RedirectResponse
-    {
-        $buyer = User::firstOrCreate(
-            ['email' => 'carlos@pachabol.com'],
-            [
-                'name' => 'Ing. Carlos Mendoza',
-                'phone' => '+591 76767729',
-                'company' => 'Consultora Técnica Andina SRL',
-                'nit' => '4829103018',
-                'city' => 'La Paz, Bolivia',
-                'password' => Hash::make('pachabol123'),
-            ]
-        );
-
-        $this->catalogoService->seedDemoOrdersForUser($buyer);
-
-        Auth::login($buyer, true);
-        $request->session()->regenerate();
-
-        return redirect()->route('perfil');
-    }
-
-    /**
-     * Activa packs y facturas de muestra en la cuenta autenticada si aún no tiene compras.
-     */
-    public function seedDemoPurchases(Request $request): JsonResponse|RedirectResponse
+    public function storeCommunityContribution(Request $request): JsonResponse
     {
         $user = Auth::user();
         if (!$user) {
-            return response()->json(['ok' => false, 'message' => 'Debes iniciar sesión primero.'], 401);
+            return response()->json([
+                'ok' => false,
+                'require_auth' => true,
+                'message' => 'Inicia sesión o crea tu cuenta para enviar un aporte.',
+            ], 401);
         }
 
-        $this->catalogoService->seedDemoOrdersForUser($user);
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'min:4', 'max:180'],
+            'area' => ['required', 'string', 'in:syso,medio-ambiente,inocuidad,gestion'],
+            'format_label' => ['required', 'string', 'max:80'],
+            'author_name' => ['nullable', 'string', 'max:120'],
+            'description' => ['required', 'string', 'min:10', 'max:1200'],
+            'file' => ['required', 'file', 'max:25600', 'mimes:pdf,doc,docx,xls,xlsx,csv,zip,rar,ppt,pptx,txt,dwg,dxf,odt,ods'],
+        ], [
+            'title.required' => 'Ingresa el título del aporte o recurso.',
+            'title.min' => 'El título debe tener al menos 4 caracteres.',
+            'area.required' => 'Selecciona la categoría o área.',
+            'format_label.required' => 'Indica el formato o software requerido.',
+            'description.required' => 'Describe brevemente qué contiene tu aporte.',
+            'description.min' => 'La descripción debe tener al menos 10 caracteres.',
+            'file.required' => 'Adjunta el archivo que deseas compartir.',
+            'file.mimes' => 'Formato no permitido. Sube PDF, Word, Excel, CSV, ZIP/RAR, PowerPoint, AutoCAD o TXT.',
+            'file.max' => 'El archivo no puede superar los 25 MB.',
+        ]);
 
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => 'Recursos y facturas cargados en tu perfil.']);
+        $areaLabels = [
+            'syso' => 'SYSO · Seguridad',
+            'medio-ambiente' => 'Medio Ambiente',
+            'inocuidad' => 'Inocuidad Alimentaria',
+            'gestion' => 'Gestión Empresarial',
+        ];
+
+        $uploadedFile = $request->file('file');
+        $storedPath = Storage::disk('local')->putFile('comunidad_uploads', $uploadedFile);
+        $authorName = trim((string) ($validated['author_name'] ?? '')) ?: $user->name;
+        $slugBase = Str::slug($validated['title']) ?: 'aporte-comunidad';
+        $slug = Str::limit($slugBase, 120, '') . '-' . strtolower(Str::random(6));
+
+        $contribution = CommunityContribution::create([
+            'user_id' => $user->id,
+            'author_name' => $authorName,
+            'slug' => $slug,
+            'title' => trim($validated['title']),
+            'area' => $validated['area'],
+            'area_label' => $areaLabels[$validated['area']] ?? 'Gestión Empresarial',
+            'format_label' => trim($validated['format_label']),
+            'description' => trim($validated['description']),
+            'file_path' => $storedPath,
+            'original_filename' => $uploadedFile->getClientOriginalName(),
+            'file_size_bytes' => (int) $uploadedFile->getSize(),
+            'downloads_count' => 0,
+            'is_active' => false,
+            'status' => 'pendiente',
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'message' => '¡Tu aporte fue enviado! Será revisado y publicado en Aportes de la Comunidad tras aprobación del administrador.',
+            'contribution' => [
+                'id' => $contribution->id,
+                'slug' => $contribution->slug,
+                'title' => $contribution->title,
+                'area' => $contribution->area,
+                'area_label' => $contribution->area_label,
+                'format_label' => $contribution->format_label,
+                'author_name' => $contribution->author_name,
+                'description' => $contribution->description,
+                'original_filename' => $contribution->original_filename,
+                'status' => $contribution->status,
+                'moderation_note' => $contribution->moderation_note,
+                'download_url' => route('comunidad.descargar', $contribution->slug),
+                'comunidad_url' => route('comunidad'),
+                'destroy_url' => route('api.perfil.aportes.destroy', $contribution->id),
+                'created_at' => $contribution->created_at?->format('d/m/Y') ?? date('d/m/Y'),
+            ],
+        ], 201);
+    }
+
+    /**
+     * Elimina un aporte comunitario creado por el usuario autenticado.
+     */
+    public function destroyCommunityContribution(int $id): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json(['ok' => false, 'message' => 'Sesión no iniciada.'], 401);
         }
 
-        return redirect()->route('perfil');
+        $contribution = CommunityContribution::where('id', $id)
+            ->where('user_id', $user->id)
+            ->first();
+
+        if (!$contribution) {
+            return response()->json(['ok' => false, 'message' => 'Aporte no encontrado.'], 404);
+        }
+
+        if ($contribution->file_path && Storage::disk('local')->exists($contribution->file_path)) {
+            Storage::disk('local')->delete($contribution->file_path);
+        }
+
+        $contribution->delete();
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Aporte eliminado correctamente.',
+        ]);
     }
 
     /**
@@ -246,7 +328,127 @@ class PerfilController extends Controller
         $file = $this->catalogoService->findFileNode($tree, $fileId);
         abort_unless($file !== null, 404);
 
-        $content = implode("\r\n", [
+        $content = $this->renderFileContent($producto, $file);
+        $downloadName = pathinfo($file['name'], PATHINFO_FILENAME) . '_Ficha_Recursos_Pachabol.txt';
+
+        return response($content, 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="' . $downloadName . '"',
+        ]);
+    }
+
+    /**
+     * Descarga todo el pack comprado empaquetado en un archivo ZIP.
+     */
+    public function downloadAllZip(string $slug): Response
+    {
+        $catalogo = $this->catalogoService->catalogo();
+        abort_unless(isset($catalogo[$slug]), 404);
+
+        $producto = $catalogo[$slug];
+        $tree = $this->catalogoService->buildFolderTreeForProduct($producto);
+        $files = [];
+        $this->collectFilesFromNode($tree, '', $files, null);
+
+        abort_if(empty($files), 404);
+
+        return $this->streamZipDownload($producto, $files, $slug . '-completo.zip');
+    }
+
+    /**
+     * Descarga únicamente las carpetas y archivos seleccionados en un ZIP.
+     */
+    public function downloadSelectedZip(Request $request): Response
+    {
+        $validated = $request->validate([
+            'slug' => ['required', 'string', 'max:180'],
+            'nodes' => ['required', 'array', 'min:1'],
+            'nodes.*' => ['required', 'string', 'max:200'],
+        ]);
+
+        $slug = (string) $validated['slug'];
+        $catalogo = $this->catalogoService->catalogo();
+        abort_unless(isset($catalogo[$slug]), 404);
+
+        $producto = $catalogo[$slug];
+        $tree = $this->catalogoService->buildFolderTreeForProduct($producto);
+        $selectedIds = array_values(array_unique(array_map('strval', $validated['nodes'])));
+
+        $files = [];
+        $this->collectFilesFromNode($tree, '', $files, $selectedIds, false);
+
+        abort_if(empty($files), 422, 'No se encontraron archivos válidos en la selección.');
+
+        return $this->streamZipDownload($producto, $files, $slug . '-seleccion.zip');
+    }
+
+    /**
+     * Recolecta archivos de un nodo (todos si $selectedIds es null, o los coincidentes / descendientes).
+     *
+     * @param array<int, string>|null $selectedIds
+     * @param array<string, array{path: string, node: array}> $collected
+     */
+    private function collectFilesFromNode(
+        array $node,
+        string $prefix,
+        array &$collected,
+        ?array $selectedIds,
+        bool $ancestorSelected = false
+    ): void {
+        $id = (string) ($node['id'] ?? '');
+        $name = preg_replace('/[\\\\\\/:"*?<>|]+/', '_', (string) ($node['name'] ?? 'item')) ?: 'item';
+        $isSelected = $ancestorSelected || $selectedIds === null || ($id !== '' && in_array($id, $selectedIds, true));
+
+        if (($node['type'] ?? '') === 'file') {
+            if ($isSelected && $id !== '') {
+                $entryPath = ltrim($prefix . '/' . $name, '/');
+                $collected[$id] = [
+                    'path' => $entryPath,
+                    'node' => $node,
+                ];
+            }
+            return;
+        }
+
+        $nextPrefix = ($prefix === '' && str_starts_with($id, '') && ($node['slug'] ?? '') !== '')
+            ? $name
+            : ltrim($prefix . '/' . $name, '/');
+
+        foreach ($node['children'] ?? [] as $child) {
+            $this->collectFilesFromNode($child, $nextPrefix, $collected, $selectedIds, $isSelected);
+        }
+    }
+
+    /**
+     * Empaqueta la lista de archivos recolectados en un ZIP temporal y lo envía para descarga.
+     */
+    private function streamZipDownload(array $producto, array $files, string $zipFilename): Response
+    {
+        $tmpBase = tempnam(sys_get_temp_dir(), 'rpzip_');
+        $zipPath = $tmpBase . '.zip';
+        @unlink($tmpBase);
+
+        $zip = new \ZipArchive();
+        if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            abort(500, 'No se pudo generar el paquete ZIP.');
+        }
+
+        foreach ($files as $item) {
+            $entryName = pathinfo($item['path'], PATHINFO_DIRNAME);
+            $fileBase = pathinfo($item['path'], PATHINFO_BASENAME) . '.txt';
+            $fullEntry = ($entryName && $entryName !== '.') ? ($entryName . '/' . $fileBase) : $fileBase;
+            $zip->addFromString($fullEntry, $this->renderFileContent($producto, $item['node']));
+        }
+        $zip->close();
+
+        return response()->download($zipPath, $zipFilename, [
+            'Content-Type' => 'application/zip',
+        ])->deleteFileAfterSend(true);
+    }
+
+    private function renderFileContent(array $producto, array $file): string
+    {
+        return implode("\r\n", [
             '============================================================',
             'RECURSOS PACHABOL - ARCHIVO DIGITAL AUTORIZADO',
             '============================================================',
@@ -263,131 +465,5 @@ class PerfilController extends Controller
             'Soporte técnico 24/7: contacto@pachabol.com | +591 76767729',
             '============================================================',
         ]);
-
-        $downloadName = pathinfo($file['name'], PATHINFO_FILENAME) . '_Ficha_Recursos_Pachabol.txt';
-
-        return response($content, 200, [
-            'Content-Type' => 'text/plain; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="' . $downloadName . '"',
-        ]);
-    }
-
-    /**
-     * Pedidos de vista previa en memoria cuando la BD aún no tiene usuarios sembrados.
-     *
-     * @return array<int, object>
-     */
-    private function buildFallbackPreviewOrders(array $catalogo): array
-    {
-        $p1 = $catalogo['sistema-gerencial-360'] ?? null;
-        $p2 = $catalogo['guia-para-la-elaboracion-del-formulario-de-nivel-de-categorizacion-ambiental-fnca'] ?? null;
-        $p3 = $catalogo['estudio-de-carga-de-fuego'] ?? null;
-        $p4 = $catalogo['documentacion-del-sistema-de-analisis-de-peligros-y-puntos-criticos-de-control-haccp'] ?? null;
-
-        $orders = [];
-
-        if ($p1 && $p2) {
-            $sub1 = (float) $p1['price_bob'] + (float) $p2['price_bob'];
-            $disc1 = round($sub1 * 0.10, 2);
-            $orders[] = (object) [
-                'id' => 1,
-                'invoice_number' => 'REC-2026-00148',
-                'authorization_code' => 'AUTH-PB-948210',
-                'billing_name' => 'Ing. Carlos Mendoza',
-                'billing_email' => 'carlos@pachabol.com',
-                'billing_nit' => '4829103018',
-                'billing_company' => 'Consultora Técnica Andina SRL',
-                'payment_method' => 'QR Simple',
-                'status' => 'Pagado',
-                'coupon_code' => 'PACHABOL10',
-                'discount_percent' => 10,
-                'subtotal_bob' => $sub1,
-                'discount_bob' => $disc1,
-                'total_bob' => round($sub1 - $disc1, 2),
-                'purchased_at' => now()->subDays(4),
-                'items' => [
-                    (object) [
-                        'product_slug' => $p1['slug'],
-                        'product_title' => $p1['full_title'],
-                        'category_label' => $p1['category'],
-                        'unit_price_bob' => $p1['price_bob'],
-                        'quantity' => 1,
-                        'subtotal_bob' => $p1['price_bob'],
-                    ],
-                    (object) [
-                        'product_slug' => $p2['slug'],
-                        'product_title' => $p2['full_title'],
-                        'category_label' => $p2['category'],
-                        'unit_price_bob' => $p2['price_bob'],
-                        'quantity' => 1,
-                        'subtotal_bob' => $p2['price_bob'],
-                    ],
-                ],
-            ];
-        }
-
-        if ($p3) {
-            $orders[] = (object) [
-                'id' => 2,
-                'invoice_number' => 'REC-2026-00121',
-                'authorization_code' => 'AUTH-PB-881420',
-                'billing_name' => 'Ing. Carlos Mendoza',
-                'billing_email' => 'carlos@pachabol.com',
-                'billing_nit' => '4829103018',
-                'billing_company' => 'Consultora Técnica Andina SRL',
-                'payment_method' => 'Visa •••• 4821',
-                'status' => 'Pagado',
-                'coupon_code' => null,
-                'discount_percent' => 0,
-                'subtotal_bob' => $p3['price_bob'],
-                'discount_bob' => 0,
-                'total_bob' => $p3['price_bob'],
-                'purchased_at' => now()->subDays(16),
-                'items' => [
-                    (object) [
-                        'product_slug' => $p3['slug'],
-                        'product_title' => $p3['full_title'],
-                        'category_label' => $p3['category'],
-                        'unit_price_bob' => $p3['price_bob'],
-                        'quantity' => 1,
-                        'subtotal_bob' => $p3['price_bob'],
-                    ],
-                ],
-            ];
-        }
-
-        if ($p4) {
-            $sub3 = (float) $p4['price_bob'];
-            $disc3 = round($sub3 * 0.15, 2);
-            $orders[] = (object) [
-                'id' => 3,
-                'invoice_number' => 'FAC-2026-00089',
-                'authorization_code' => 'AUTH-PB-734112',
-                'billing_name' => 'Ing. Carlos Mendoza',
-                'billing_email' => 'carlos@pachabol.com',
-                'billing_nit' => '4829103018',
-                'billing_company' => 'Consultora Técnica Andina SRL',
-                'payment_method' => 'Mastercard •••• 9014',
-                'status' => 'Pagado',
-                'coupon_code' => 'PACK360',
-                'discount_percent' => 15,
-                'subtotal_bob' => $sub3,
-                'discount_bob' => $disc3,
-                'total_bob' => round($sub3 - $disc3, 2),
-                'purchased_at' => now()->subDays(31),
-                'items' => [
-                    (object) [
-                        'product_slug' => $p4['slug'],
-                        'product_title' => $p4['full_title'],
-                        'category_label' => $p4['category'],
-                        'unit_price_bob' => $p4['price_bob'],
-                        'quantity' => 1,
-                        'subtotal_bob' => $p4['price_bob'],
-                    ],
-                ],
-            ];
-        }
-
-        return $orders;
     }
 }

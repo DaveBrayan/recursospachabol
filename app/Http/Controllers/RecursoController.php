@@ -2,15 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CommunityContribution;
 use App\Services\CatalogoRecursosService;
+use App\Services\RecursosCmsSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class RecursoController extends Controller
 {
-    public function __construct(private CatalogoRecursosService $catalogoService)
-    {
+    public function __construct(
+        private CatalogoRecursosService $catalogoService,
+        private RecursosCmsSyncService $cmsSync
+    ) {
     }
 
     /**
@@ -49,7 +53,7 @@ class RecursoController extends Controller
             ['slug' => 'gestion-empresarial', 'label' => 'Gestión & ISO'],
         ];
 
-        $faqs = [
+        $faqs = $this->cmsSync->getFaqs() ?? [
             [
                 'q' => '¿Cómo se realizan las descargas?',
                 'a' => 'Después de completar tu compra podrás acceder a los recursos digitales y descargarlos de forma inmediata.',
@@ -59,8 +63,12 @@ class RecursoController extends Controller
                 'a' => 'Puedes realizar tu pago mediante QR y tarjeta, según las opciones habilitadas al comprar.',
             ],
             [
+                'q' => '¿Qué softwares necesito para abrir los recursos?',
+                'a' => 'Dependiendo de cada recurso, encontrarás archivos en Microsoft Word (.docx), Excel (.xlsx), PDF, paquetes comprimidos WinZip/WinRAR (.zip/.rar) y, en packs específicos de planos o diseño, formatos para AutoCAD (.dwg), Photoshop (.psd) o Illustrator (.ai).',
+            ],
+            [
                 'q' => '¿Las plantillas son editables?',
-                'a' => 'Sí, los recursos indicados como editables pueden adaptarse completamente a tus necesidades profesionales.',
+                'a' => 'Según el tipo de material, gran parte de los recursos se entrega en formatos editables y otros en archivos de consulta o diseño especializado.',
             ],
         ];
 
@@ -88,7 +96,7 @@ class RecursoController extends Controller
                 || in_array($categoriaActiva, $item['filter_tags'] ?? [], true);
         }));
 
-        $perPage = 9;
+        $perPage = max(3, min(36, (int) ($this->cmsSync->getPageContents()['recStorePerPage'] ?? 9)));
         $totalFiltrados = count($filtrados);
         $lastPage = max(1, (int) ceil($totalFiltrados / $perPage));
         $currentPage = min($lastPage, max(1, (int) $request->query('page', 1)));
@@ -110,6 +118,154 @@ class RecursoController extends Controller
             'fromItem',
             'toItem'
         ));
+    }
+
+    /**
+     * Lista base de aportes gratuitos de la comunidad.
+     */
+    protected function catalogoComunidad(): array
+    {
+        return [
+            [
+                'slug' => 'checklist-inspeccion-epp-syso',
+                'title' => 'Checklist Básico de Inspección de EPP en Obra',
+                'description' => 'Lista práctica en tabla lista para imprimir o abrir en Excel para control diario de casco, guantes, calzado y arnés.',
+                'area' => 'syso',
+                'area_label' => 'SYSO · Seguridad',
+                'cat_class' => 'cat-syso',
+                'icon' => 'hard-hat',
+                'format' => 'CSV / Excel',
+                'author' => 'Comunidad & Pachabol',
+                'filename' => 'checklist-inspeccion-epp-syso.csv',
+                'content' => "ITEM,ELEMENTO EPP,CRITERIO DE INSPECCION,ESTADO (CUMPLE/NO CUMPLE),OBSERVACIONES\r\n1,Casco de seguridad,Sin fisuras y barbiquejo firme,,\r\n2,Lentes de proteccion,Visor limpio sin rayaduras profundas,,\r\n3,Guantes de trabajo,Costuras intactas segun riesgo de tarea,,\r\n4,Calzado con puntera,Suela antideslizante en buen estado,,\r\n5,Arnes cuerpo entero,Cintas sin desgaste y mosquetones operativos,,\r\n",
+            ],
+            [
+                'slug' => 'formato-acta-comite-mixto-hyso',
+                'title' => 'Guía Esquema de Acta para Reunión de Comité Mixto',
+                'description' => 'Estructura base gratuita para documentar reuniones mensuales de higiene, seguridad ocupacional y bienestar.',
+                'area' => 'syso',
+                'area_label' => 'SYSO · Seguridad',
+                'cat_class' => 'cat-syso',
+                'icon' => 'clipboard-check',
+                'format' => 'Texto / Word (.doc)',
+                'author' => 'Aporte Técnico Pachabol',
+                'filename' => 'guia-acta-comite-mixto.doc',
+                'content' => "ACTA DE REUNION ORDINARIA - COMITE MIXTO DE HIGIENE Y SEGURIDAD OCUPACIONAL\n===========================================================================\nEmpresa / Institucion: ___________________________\nFecha y Hora: ____/____/202__   Ciudad: ____________\n\n1. ASISTENTES:\n- Presidente del Comite:\n- Secretario:\n- Vocales:\n\n2. ORDEN DEL DIA:\n- Revision de inspecciones del mes.\n- Seguimiento a acciones correctivas.\n- Capacitaciones ejecutadas y programadas.\n\n3. ACUERDOS Y COMPROMISOS:\n- Responsable | Accion | Fecha limite\n",
+            ],
+            [
+                'slug' => 'matriz-basica-residuos-solidos',
+                'title' => 'Planilla Modelo de Registro Diario de Residuos Sólidos',
+                'description' => 'Tabla referencial para registrar generación y segregación de residuos aprovechables, comunes y especiales.',
+                'area' => 'medio-ambiente',
+                'area_label' => 'Medio Ambiente',
+                'cat_class' => 'cat-ambiente',
+                'icon' => 'trees',
+                'format' => 'CSV / Excel',
+                'author' => 'Comunidad Ambiental',
+                'filename' => 'registro-residuos-solidos.csv',
+                'content' => "FECHA,AREA GENERADORA,TIPO DE RESIDUO,CATEGORIA,PESO_KG,DESTINO FINAL,RESPONSABLE\r\n,Produccion,Carton y papel,Aprovechable,,,\r\n,Oficinas,Plasticos limpios,Reciclable,,,\r\n,Mantenimiento,Trapos con aceite,Especial / Peligroso,,,\r\n",
+            ],
+            [
+                'slug' => 'checklist-buenas-practicas-bpm',
+                'title' => 'Lista de Verificación Rápida BPM e Higiene del Personal',
+                'description' => 'Formato práctico gratuito para verificar indumentaria, lavado de manos y limpieza inicial en áreas de alimentos.',
+                'area' => 'inocuidad',
+                'area_label' => 'Inocuidad Alimentaria',
+                'cat_class' => 'cat-inocuidad',
+                'icon' => 'shield-check',
+                'format' => 'CSV / Excel',
+                'author' => 'Comunidad & Pachabol',
+                'filename' => 'checklist-bpm-higiene.csv',
+                'content' => "NRO,REQUISITO BPM,CUMPLE,NO CUMPLE,ACCION CORRECTIVA\r\n1,Uso correcto de cofia y barbijo,,,\r\n2,Lavado y desinfeccion de manos al ingreso,,,\r\n3,Ausencia de joyas relojes y esmalte,,,\r\n4,Superficies de contacto limpias y sanitizadas,,,\r\n",
+            ],
+            [
+                'slug' => 'plantilla-control-indicadores-kpi',
+                'title' => 'Tabla Starter de Seguimiento Mensual de KPIs Operativos',
+                'description' => 'Plantilla ligera gratuita para registrar meta mensual, valor ejecutado y porcentaje de cumplimiento por área.',
+                'area' => 'gestion',
+                'area_label' => 'Gestión Empresarial',
+                'cat_class' => 'cat-gestion',
+                'icon' => 'briefcase',
+                'format' => 'CSV / Excel',
+                'author' => 'Aporte Técnico Pachabol',
+                'filename' => 'seguimiento-kpi-mensual.csv',
+                'content' => "AREA,INDICADOR,META,EJECUTADO,CUMPLIMIENTO_PCT,OBSERVACIONES\r\nOperaciones,Cumplimiento cronograma,95%,,,\r\nSeguridad,Inspecciones ejecutadas,100%,,,\r\nCalidad,No conformidades cerradas a tiempo,90%,,,\r\n",
+            ],
+        ];
+    }
+
+    /**
+     * Sección Aportes de la Comunidad (recursos gratuitos).
+     */
+    public function comunidad(): View
+    {
+        $areaMeta = [
+            'syso' => ['area_label' => 'SYSO · Seguridad', 'cat_class' => 'cat-syso', 'icon' => 'hard-hat'],
+            'medio-ambiente' => ['area_label' => 'Medio Ambiente', 'cat_class' => 'cat-ambiente', 'icon' => 'trees'],
+            'inocuidad' => ['area_label' => 'Inocuidad Alimentaria', 'cat_class' => 'cat-inocuidad', 'icon' => 'shield-check'],
+            'gestion' => ['area_label' => 'Gestión Empresarial', 'cat_class' => 'cat-gestion', 'icon' => 'briefcase'],
+        ];
+
+        $uploaded = CommunityContribution::where('is_active', true)
+            ->where('status', 'aprobado')
+            ->latest()
+            ->get()
+            ->map(function (CommunityContribution $row) use ($areaMeta) {
+                $meta = $areaMeta[$row->area] ?? $areaMeta['gestion'];
+
+                return [
+                    'slug' => $row->slug,
+                    'title' => $row->title,
+                    'description' => $row->description,
+                    'area' => $row->area,
+                    'area_label' => $row->area_label ?: $meta['area_label'],
+                    'cat_class' => $meta['cat_class'],
+                    'icon' => $meta['icon'],
+                    'format' => $row->format_label,
+                    'author' => $row->author_name,
+                    'filename' => $row->original_filename,
+                    'created_at' => $row->created_at?->format('d/m/Y') ?? date('d/m/Y'),
+                ];
+            })
+            ->all();
+
+        $aportes = array_merge($uploaded, $this->catalogoComunidad());
+
+        return view('comunidad', compact('aportes'));
+    }
+
+    /**
+     * Descarga directa y gratuita de un aporte de la comunidad.
+     */
+    public function descargarAporte(string $slug)
+    {
+        $dbContribution = CommunityContribution::where('slug', $slug)
+            ->where('is_active', true)
+            ->where('status', 'aprobado')
+            ->first();
+
+        if ($dbContribution && \Illuminate\Support\Facades\Storage::disk('local')->exists($dbContribution->file_path)) {
+            $dbContribution->increment('downloads_count');
+
+            return \Illuminate\Support\Facades\Storage::disk('local')->download(
+                $dbContribution->file_path,
+                $dbContribution->original_filename
+            );
+        }
+
+        $aportes = collect($this->catalogoComunidad())->keyBy('slug');
+        if (!$aportes->has($slug)) {
+            abort(404);
+        }
+
+        $item = $aportes->get($slug);
+        $filename = $item['filename'];
+        $content = $item['content'];
+
+        return response($content, 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+        ]);
     }
 
     /**
@@ -190,6 +346,16 @@ class RecursoController extends Controller
     {
         $code = strtoupper(trim((string) $request->input('code', $request->query('code', ''))));
 
+        $cmsCoupon = $this->cmsSync->findActiveCoupon($code);
+        if ($cmsCoupon && ($cmsCoupon['percent'] ?? 0) > 0) {
+            return response()->json([
+                'ok' => true,
+                'code' => $cmsCoupon['code'],
+                'percent' => $cmsCoupon['percent'],
+                'label' => $cmsCoupon['label'],
+            ]);
+        }
+
         $cupones = [
             'PACHABOL10' => ['percent' => 10, 'label' => '10% de descuento bienvenida'],
             'PACK360' => ['percent' => 15, 'label' => '15% de descuento Pack 360'],
@@ -244,24 +410,28 @@ class RecursoController extends Controller
      */
     public function contactos(): View
     {
+        $cms = $this->cmsSync->getPageContents();
+        $waText = $cms['recContactWhatsapp'] ?? '+591 76767729';
+        $waDigits = preg_replace('/\D+/', '', $waText) ?: '59176767729';
+        $email = $cms['recContactEmail'] ?? 'contacto@pachabol.com';
+        $address = $cms['recContactAddress'] ?? 'Av. Raúl Salmón #26, Edif. Victoria, Planta Baja Of. 7 · La Paz, Bolivia';
+
         $canales = [
             [
                 'icon' => 'message-circle',
                 'title' => 'WhatsApp Directo',
-                'value' => '+591 76358189',
-                'value' => '+591 76767729',
+                'value' => $waText,
                 'desc' => 'Atención inmediata con asesores técnicos para consultas y compras.',
-                'href' => 'https://wa.link/3lf4u6',
-                'href' => 'https://wa.me/59176767729',
+                'href' => 'https://wa.me/' . $waDigits,
                 'cta' => 'Chatear ahora',
                 'external' => true,
             ],
             [
                 'icon' => 'mail',
                 'title' => 'Correo Electrónico',
-                'value' => 'contacto@pachabol.com',
+                'value' => $email,
                 'desc' => 'Soporte para licencias, facturación y requerimientos corporativos.',
-                'href' => 'mailto:contacto@pachabol.com',
+                'href' => 'mailto:' . $email,
                 'cta' => 'Enviar correo',
                 'external' => false,
             ],
@@ -269,7 +439,7 @@ class RecursoController extends Controller
                 'icon' => 'map-pin',
                 'title' => 'Oficina Central',
                 'value' => 'La Paz · Bolivia',
-                'desc' => 'Av. Raúl Salmón #26, Edif. Victoria, Planta Baja Of. 7.',
+                'desc' => $address,
                 'href' => '#contactFormCard',
                 'cta' => 'Escribir mensaje',
                 'external' => false,

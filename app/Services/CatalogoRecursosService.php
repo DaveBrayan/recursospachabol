@@ -9,12 +9,17 @@ use Illuminate\Support\Str;
 
 class CatalogoRecursosService
 {
+    public function __construct(private ?RecursosCmsSyncService $cmsSync = null)
+    {
+        $this->cmsSync ??= app(RecursosCmsSyncService::class);
+    }
+
     /**
      * Categorías principales de la tienda.
      */
     public function categoriasTienda(): array
     {
-        return [
+        $defaults = [
             'syso' => [
                 'slug' => 'syso',
                 'name' => 'SYSO · Seguridad Ocupacional',
@@ -44,6 +49,28 @@ class CatalogoRecursosService
                 'desc' => 'Sistema Gerencial 360™ y sistemas ISO 9001, ISO 45001 e ISO 39001.',
             ],
         ];
+
+        $dbCats = $this->cmsSync->getCategories();
+        if (empty($dbCats)) {
+            return $defaults;
+        }
+
+        $synced = [];
+        foreach ($dbCats as $cat) {
+            $slug = (string) ($cat['slug'] ?? '');
+            if ($slug === '') {
+                continue;
+            }
+            $synced[$slug] = [
+                'slug' => $slug,
+                'name' => (string) ($cat['name'] ?? ($defaults[$slug]['name'] ?? $slug)),
+                'short' => (string) ($cat['short_name'] ?? ($defaults[$slug]['short'] ?? $slug)),
+                'icon' => (string) ($cat['icon'] ?? ($defaults[$slug]['icon'] ?? 'layers')),
+                'desc' => (string) ($cat['description'] ?? ($defaults[$slug]['desc'] ?? '')),
+            ];
+        }
+
+        return !empty($synced) ? $synced : $defaults;
     }
 
     /**
@@ -269,9 +296,12 @@ class CatalogoRecursosService
                 'subtitle' => $sub,
                 'category' => $classif['category_label'],
                 'filter_tags' => $classif['filter_tags'],
-                'files_count' => $raw['files_info'] ?: 'Archivos editables',
+                'files_count' => $raw['files_info'] ?: 'Documentos y plantillas',
                 'size' => 'Descarga 24/7',
-                'format_label' => 'Word / Excel',
+                'format_label' => 'Word, Excel, PDF y complementarios',
+                'updated_at' => $raw['updated_at'] ?? '2026',
+                'updated_note' => 'Actualizado · Normativa vigente',
+                'is_updated' => true,
                 'card_img' => $coverImg,
                 'card_alt' => $title,
                 'old_price_bob' => $oldPriceBob,
@@ -283,21 +313,273 @@ class CatalogoRecursosService
                     : '',
                 'features' => [
                     'Descarga inmediata 24/7',
-                    '100% Editable en Excel y Word',
+                    'Incluye archivos editables y de consulta (según recurso)',
+                    'Actualizaciones incluidas ante cambios normativos',
                     'Pago con QR, Tarjeta o PayPal',
                 ],
                 'gallery' => $gallery,
-                'modules' => $this->buildModulesForProduct($raw, $classif['store_category']),
+                'modules' => ($modules = $this->buildModulesForProduct($raw, $classif['store_category'])),
+                'sheet' => $this->buildProductSheet($raw, $classif['store_category'], $modules, $title, $sub, (string) ($raw['files_info'] ?? '')),
                 'bonus' => [
-                    'title' => 'BONUS ESTRATÉGICO:',
-                    'subtitle' => 'Acceso Inmediato + Soporte Técnico',
-                    'desc' => 'Utiliza los recursos en cualquier momento adaptándolos a tus necesidades profesionales.',
-                    'badge' => 'Sin costo adicional',
+                    'title' => 'RESPALDO Y ACTUALIZACIONES:',
+                    'subtitle' => 'Acceso Inmediato + Actualización Normativa + Soporte',
+                    'desc' => 'Actualizamos nuestros recursos cuando cambia la normativa vigente o se subsana alguna observación técnica.',
+                    'badge' => 'Incluido sin costo',
+                ],
+            ];
+        }
+
+        return $this->mergeWithPachadashProducts($catalogo);
+    }
+
+    /**
+     * Sincroniza cambios de productos gestionados desde PachaDash sobre el catálogo base.
+     */
+    protected function mergeWithPachadashProducts(array $catalogo): array
+    {
+        $dbProducts = $this->cmsSync->getProducts();
+        if (empty($dbProducts)) {
+            return $catalogo;
+        }
+
+        foreach ($dbProducts as $row) {
+            $slug = (string) ($row['slug'] ?? '');
+            if ($slug === '') {
+                continue;
+            }
+
+            if (!(bool) ($row['is_active'] ?? true)) {
+                unset($catalogo[$slug]);
+                continue;
+            }
+
+            $title = trim((string) ($row['title'] ?? '')) ?: ($catalogo[$slug]['full_title'] ?? 'Recurso Técnico');
+            $sub = trim((string) ($row['subtitle'] ?? '')) ?: ($catalogo[$slug]['subtitle'] ?? '');
+            $words = explode(' ', $title);
+            $half = max(1, (int) ceil(count($words) / 2));
+            $line1 = implode(' ', array_slice($words, 0, $half));
+            $line2 = implode(' ', array_slice($words, $half)) ?: 'PACHABOL';
+
+            $priceBob = (float) ($row['price_bob'] ?? ($catalogo[$slug]['price_bob'] ?? 99));
+            $oldPriceBob = (float) ($row['old_price_bob'] ?? ($catalogo[$slug]['old_price_bob'] ?? 150));
+            $discountText = trim((string) ($row['discount_text'] ?? ($catalogo[$slug]['discount'] ?? '')));
+            $gallery = is_string($row['gallery'] ?? null) ? json_decode($row['gallery'], true) : ($row['gallery'] ?? null);
+            $modules = is_string($row['modules'] ?? null) ? json_decode($row['modules'], true) : ($row['modules'] ?? null);
+            $features = is_string($row['features'] ?? null) ? json_decode($row['features'], true) : ($row['features'] ?? null);
+            $bonus = is_string($row['bonus'] ?? null) ? json_decode($row['bonus'], true) : ($row['bonus'] ?? null);
+            $storeCat = (string) ($row['category_slug'] ?? ($catalogo[$slug]['store_category'] ?? 'syso'));
+            $catLabel = (string) ($row['category_label'] ?? ($catalogo[$slug]['category'] ?? 'SYSO / SST'));
+
+            if (isset($catalogo[$slug])) {
+                $existing = $catalogo[$slug];
+                $resolvedGallery = (is_array($gallery) && !empty($gallery)) ? $gallery : $existing['gallery'];
+                $resolvedModules = (is_array($modules) && !empty($modules)) ? $modules : $existing['modules'];
+                $resolvedFeatures = (is_array($features) && !empty($features)) ? $features : $existing['features'];
+                $resolvedFilesCount = trim((string) ($row['files_info'] ?? '')) ?: $existing['files_count'];
+
+                $catalogo[$slug] = array_merge($existing, [
+                    'featured' => (bool) ($row['featured'] ?? $existing['featured']),
+                    'seller_badge' => trim((string) ($row['badge'] ?? '')) ?: $existing['seller_badge'],
+                    'seller_highlight' => (bool) ($row['is_top_seller'] ?? $existing['seller_highlight']),
+                    'store_category' => $storeCat,
+                    'page_title' => $title . ' | Recursos Pachabol',
+                    'breadcrumb' => $title,
+                    'title_line1' => $line1,
+                    'title_line2' => $line2,
+                    'full_title' => $title,
+                    'subtitle' => $sub,
+                    'category' => $catLabel,
+                    'filter_tags' => ['todos', $storeCat],
+                    'files_count' => $resolvedFilesCount,
+                    'size' => trim((string) ($row['size_label'] ?? '')) ?: $existing['size'],
+                    'format_label' => trim((string) ($row['format_label'] ?? '')) ?: $existing['format_label'],
+                    'card_img' => $resolvedGallery[0]['src'] ?? $existing['card_img'],
+                    'card_alt' => $title,
+                    'old_price_bob' => $oldPriceBob,
+                    'price_bob' => $priceBob,
+                    'savings_bob' => max(0, $oldPriceBob - $priceBob),
+                    'discount' => $discountText,
+                    'discount_label' => $discountText !== '' ? trim(str_ireplace('OFF', '', $discountText)) . ' DESCUENTO' : '',
+                    'features' => $resolvedFeatures,
+                    'gallery' => $resolvedGallery,
+                    'modules' => $resolvedModules,
+                    'sheet' => $this->buildProductSheet(['slug' => $slug], $storeCat, $resolvedModules, $title, $sub, $resolvedFilesCount),
+                    'bonus' => (is_array($bonus) && !empty($bonus['title'])) ? $bonus : $existing['bonus'],
+                ]);
+                continue;
+            }
+
+            $resolvedGallery = (is_array($gallery) && !empty($gallery)) ? $gallery : [['src' => 'images/card-syso-pro.jpg', 'alt' => $title]];
+            $resolvedModules = (is_array($modules) && !empty($modules)) ? $modules : $this->buildModulesForProduct(['slug' => $slug], $storeCat);
+            $resolvedFilesCount = trim((string) ($row['files_info'] ?? '')) ?: 'Documentos y plantillas';
+
+            $catalogo[$slug] = [
+                'id' => $row['id'] ?? null,
+                'slug' => $slug,
+                'featured' => (bool) ($row['featured'] ?? false),
+                'seller_badge' => trim((string) ($row['badge'] ?? '')) ?: 'PACK RECOMENDADO',
+                'seller_rating' => '5.0',
+                'seller_sales' => '+120 descargas',
+                'seller_highlight' => (bool) ($row['is_top_seller'] ?? false),
+                'store_category' => $storeCat,
+                'page_title' => $title . ' | Recursos Pachabol',
+                'breadcrumb' => $title,
+                'badge' => 'MATERIAL ACTUALIZADO',
+                'title_line1' => $line1,
+                'title_line2' => $line2,
+                'full_title' => $title,
+                'subtitle' => $sub,
+                'category' => $catLabel,
+                'filter_tags' => ['todos', $storeCat],
+                'files_count' => $resolvedFilesCount,
+                'size' => trim((string) ($row['size_label'] ?? '')) ?: 'Descarga 24/7',
+                'format_label' => trim((string) ($row['format_label'] ?? '')) ?: 'Word, Excel, PDF y complementarios',
+                'updated_at' => '2026',
+                'updated_note' => 'Actualizado · Normativa vigente',
+                'is_updated' => true,
+                'card_img' => $resolvedGallery[0]['src'] ?? 'images/card-syso-pro.jpg',
+                'card_alt' => $title,
+                'old_price_bob' => $oldPriceBob,
+                'price_bob' => $priceBob,
+                'savings_bob' => max(0, $oldPriceBob - $priceBob),
+                'discount' => $discountText,
+                'discount_label' => $discountText !== '' ? trim(str_ireplace('OFF', '', $discountText)) . ' DESCUENTO' : '',
+                'features' => (is_array($features) && !empty($features)) ? $features : [
+                    'Descarga inmediata 24/7',
+                    'Incluye archivos editables y de consulta (según recurso)',
+                    'Actualizaciones incluidas ante cambios normativos',
+                    'Pago con QR, Tarjeta o PayPal',
+                ],
+                'gallery' => $resolvedGallery,
+                'modules' => $resolvedModules,
+                'sheet' => $this->buildProductSheet(['slug' => $slug], $storeCat, $resolvedModules, $title, $sub, $resolvedFilesCount),
+                'bonus' => (is_array($bonus) && !empty($bonus['title'])) ? $bonus : [
+                    'title' => 'RESPALDO Y ACTUALIZACIONES:',
+                    'subtitle' => 'Acceso Inmediato + Actualización Normativa + Soporte',
+                    'desc' => 'Actualizamos nuestros recursos cuando cambia la normativa vigente o se subsana alguna observación técnica.',
+                    'badge' => 'Incluido sin costo',
                 ],
             ];
         }
 
         return $catalogo;
+    }
+
+    /**
+     * Construye la ficha descriptiva unificada del recurso (Descripción, Qué incluye,
+     * Contenido técnico específico y Beneficios con política de actualización).
+     */
+    public function buildProductSheet(
+        array $raw,
+        string $storeCategory,
+        array $modules,
+        string $title,
+        string $subtitle,
+        string $filesInfo = ''
+    ): array {
+        $titleLower = mb_strtolower($title);
+        $rawItems = array_values(array_filter(
+            $raw['raw_items'] ?? [],
+            fn($txt) => is_string($txt) && trim($txt) !== '' && stripos($txt, 'MATERIAL MAS ACTUALIZADO') === false
+        ));
+
+        $commercialByCat = [
+            'syso' => "Recurso técnico de Seguridad y Salud Ocupacional ({$title}), estructurado con criterios prácticos para facilitar su elaboración, revisión y adaptación a las condiciones de tu empresa o institución.",
+            'medio-ambiente' => "Documentación técnica ambiental ({$title}) orientada al cumplimiento normativo, elaboración de instrumentos regulatorios de prevención y control, y gestión ambiental aplicada.",
+            'inocuidad-alimentaria' => "Paquete técnico especializado en Inocuidad Alimentaria ({$title}) con guías, procedimientos y registros diseñados para implementar sistemas sanitarios y preventivos confiables.",
+            'gestion-empresarial' => "Herramienta técnica de Gestión Empresarial ({$title}) con metodologías, plantillas y formatos estructurados para optimizar procesos, indicadores y control organizacional.",
+        ];
+
+        $commercial = $commercialByCat[$storeCategory] ?? $commercialByCat['syso'];
+        if ($subtitle !== '' && mb_strlen($subtitle) > 25 && !str_contains(mb_strtolower($subtitle), 'editable en word y excel')) {
+            $commercial .= ' ' . rtrim($subtitle, '.') . '.';
+        }
+
+        $includes = [
+            'Documento técnico y guía metodológica principal del recurso.',
+            'Formatos, planillas y registros de apoyo listos para adaptar.',
+            'Documentación normativa vigente de referencia y anexos correspondientes.',
+            $filesInfo !== ''
+                ? "Contenido del paquete: {$filesInfo} organizado en carpetas."
+                : 'Archivos organizados por módulos en formatos propios del pack (Word, Excel, PDF, ZIP u otros).',
+        ];
+
+        $technical = [];
+        if (str_contains($titleLower, 'pgsst')) {
+            $technical = [
+                'Desarrollo de los 13 puntos exigidos para el PGSST.',
+                'Ejemplos adaptables para cada apartado del programa.',
+                'Matriz de Identificación de Peligros y Evaluación de Riesgos (IPER).',
+                'Estudios de carga de fuego y criterios de prevención contra incendios.',
+                'Monitoreos ocupacionales de ruido, iluminación, ventilación y estrés térmico.',
+                'Informe de simulacro, planillas de registro y cronogramas.',
+                'Documentación normativa boliviana y anexos de respaldo.',
+            ];
+        } elseif (str_contains($titleLower, 'carga de fuego')) {
+            $technical = [
+                'Memoria descriptiva y cálculo completo de carga de fuego ponderada.',
+                'Clasificación de riesgo de incendio por área o sector evaluado.',
+                'Dimensionamiento de extintores portátiles y señalización requerida.',
+                'Planillas de cálculo automatizadas en Excel y formatos de informe.',
+                'Anexos técnicos y referencias normativas vigentes.',
+            ];
+        } elseif (str_contains($titleLower, 'monitoreo') || str_contains($titleLower, 'ruido') || str_contains($titleLower, 'ergonom')) {
+            $technical = [
+                'Metodología de medición e informe técnico de monitoreo ocupacional.',
+                'Tablas comparativas frente a límites permisibles y normativa vigente.',
+                'Mapas/puntos de muestreo, análisis de exposición y medidas de control.',
+                'Planillas de registro de campo y formatos anexos.',
+            ];
+        } elseif (str_contains($titleLower, 'fnca') || str_contains($titleLower, 'manifiesto') || str_contains($titleLower, 'irap') || $storeCategory === 'medio-ambiente') {
+            $technical = [
+                'Llenado técnico completo del instrumento ambiental según normativa.',
+                'Identificación de factores, impactos ambientales y medidas de mitigación.',
+                'Plan de Aplicación y Seguimiento Ambiental (PASA) / matrices ambientales.',
+                'Anexos de respaldo, planillas de control y guías metodológicas.',
+            ];
+        } elseif ($storeCategory === 'inocuidad-alimentaria') {
+            $technical = [
+                'Manual de Buenas Prácticas de Manufactura (BPM) y POES sanitarios.',
+                'Análisis de Peligros y Puntos Críticos de Control (HACCP / ISO 22000).',
+                'Registros diarios de higiene, temperaturas, trazabilidad y limpieza.',
+                'Listas de verificación para auditorías internas e inspecciones.',
+            ];
+        }
+
+        // Enriquecer o usar títulos reales de módulos cuando no haya lista específica previa
+        if (empty($technical)) {
+            foreach ($modules as $mod) {
+                $mTitle = trim((string) ($mod['title'] ?? ''));
+                if ($mTitle !== '') {
+                    $subItems = array_slice($mod['items'] ?? [], 0, 2);
+                    $technical[] = $mTitle . (!empty($subItems) ? ': ' . implode(', ', $subItems) . '.' : '.');
+                }
+            }
+        }
+        if (!empty($rawItems)) {
+            foreach (array_slice($rawItems, 0, 5) as $rLine) {
+                $clean = trim($rLine);
+                if ($clean !== '' && !in_array($clean, $technical, true) && mb_strlen($clean) > 6) {
+                    $technical[] = $clean;
+                }
+            }
+        }
+
+        $benefits = [
+            'Material técnico elaborado para facilitar su aplicación práctica en proyectos reales.',
+            'Archivos editables incluidos donde aplique para adaptar a tu empresa (ojo: no todos los archivos son editables).',
+            'Descarga inmediata 24/7 después de confirmar el pago en tu perfil.',
+            'Actualización continua: actualizamos el recurso si cambia la normativa o se subsana algún documento, notificándolo como Actualizado.',
+            'Asesoría directa por WhatsApp para resolver dudas sobre el contenido.',
+        ];
+
+        return [
+            'commercial_description' => $commercial,
+            'includes' => $includes,
+            'technical_content' => $technical,
+            'benefits' => $benefits,
+            'editable_notice' => 'Ojo: no todos los recursos son editables. Según el pack, puede incluir documentos editables (Word/Excel) junto con archivos PDF, planos, diseños o comprimidos de referencia.',
+        ];
     }
 
     /**

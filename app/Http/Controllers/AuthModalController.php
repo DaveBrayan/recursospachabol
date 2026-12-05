@@ -43,9 +43,13 @@ class AuthModalController extends Controller
         return response()->json([
             'ok' => true,
             'message' => '¡Bienvenido de nuevo, ' . $user->name . '!',
+            'csrf_token' => csrf_token(),
             'user' => [
                 'name' => $user->name,
                 'email' => $user->email,
+                'phone' => $user->phone,
+                'company' => $user->company,
+                'nit' => $user->nit,
             ],
         ]);
     }
@@ -81,9 +85,13 @@ class AuthModalController extends Controller
         return response()->json([
             'ok' => true,
             'message' => '¡Cuenta creada con éxito! Bienvenido a Pachabol, ' . $user->name . '.',
+            'csrf_token' => csrf_token(),
             'user' => [
                 'name' => $user->name,
                 'email' => $user->email,
+                'phone' => $user->phone,
+                'company' => $user->company,
+                'nit' => $user->nit,
             ],
         ], 201);
     }
@@ -100,6 +108,7 @@ class AuthModalController extends Controller
         return response()->json([
             'ok' => true,
             'message' => 'Sesión cerrada correctamente.',
+            'csrf_token' => csrf_token(),
         ]);
     }
 }
