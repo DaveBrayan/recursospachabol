@@ -208,7 +208,7 @@
               <input type="text" id="chkLastName" value="{{ $defaultLast }}" placeholder="Ej. Mendoza" required>
             </div>
             <div class="form-field">
-              <label for="chkEmail">Correo para entrega y factura *</label>
+              <label for="chkEmail">Correo para notificación *</label>
               <input type="email" id="chkEmail" value="{{ $user->email ?? '' }}" placeholder="tu@correo.com" required>
               <small class="field-availability is-hidden" id="chkBillingEmailStatus"></small>
             </div>
