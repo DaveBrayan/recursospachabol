@@ -204,11 +204,11 @@
         <div class="auth-alert is-hidden" id="chkPayFeedback" role="alert"></div>
 
         <button type="button" class="btn btn-primary btn-lg btn-block checkout-pay-cta" id="chkGeneratePayBtn">
-          <i data-lucide="qr-code" aria-hidden="true"></i>
-          <span id="chkGeneratePayBtnLabel">Generar Código QR de Pago (Libélula)</span>
+          <span id="chkGeneratePayBtnIcon"><i data-lucide="qr-code" aria-hidden="true"></i></span>
+          <span id="chkGeneratePayBtnLabel">Generar QR</span>
         </button>
 
-        <!-- RESULTADO: QR SIMPLE O PASARELA DE TARJETA (SEGÚN MÉTODO ELEGIDO) -->
+        <!-- RESULTADO: QR SIMPLE O RESUMEN + MODAL DE TARJETA -->
         <div class="checkout-qr-stage is-hidden" id="chkPaymentResultBox">
           <div class="checkout-qr-status-bar" id="chkQrStatusBar">
             <span class="checkout-pulse-dot" aria-hidden="true"></span>
@@ -230,22 +230,19 @@
               </a>
             </div>
 
-            <!-- VISOR 2: TARJETA DIRECTA EN EL CHECKOUT (SIN PESTAÑA EXTERNA) -->
+            <!-- VISOR 2: ACCESO AL MODAL DE TARJETA -->
             <div class="checkout-card-frame is-hidden" id="chkCardGatewayWrap">
               <div class="checkout-card-frame-head">
                 <div>
-                  <strong><i data-lucide="credit-card" aria-hidden="true"></i> Pago con Tarjeta (Visa / Mastercard)</strong>
-                  <small>Ingresa los datos de tu tarjeta directamente aquí para completar tu compra</small>
+                  <strong><i data-lucide="credit-card" aria-hidden="true"></i> Pasarela de Tarjeta Activa</strong>
+                  <small>Completa tu pago en la ventana segura de Libélula</small>
                 </div>
-                <span class="checkout-card-charge-pill" id="chkCardChargeBadge">$us 0.00</span>
+                <span class="checkout-card-charge-pill" id="chkCardSummaryChargeBadge">$us 0.00</span>
               </div>
-              <div class="checkout-card-iframe-wrap">
-                <iframe id="chkCardPasarelaIframe"
-                        class="checkout-card-iframe"
-                        title="Pasarela Segura Libélula Tarjeta"
-                        src=""
-                        loading="lazy"></iframe>
-              </div>
+              <button type="button" class="btn btn-primary btn-md btn-block" id="chkOpenCardModalBtn">
+                <i data-lucide="credit-card" aria-hidden="true"></i>
+                <span>Abrir Ventana de Pago con Tarjeta</span>
+              </button>
             </div>
 
             <!-- DETALLES DE ORDEN Y BOTONES -->
@@ -330,4 +327,36 @@
     </aside>
   </div>
 </section>
+
+<!-- MODAL DEDICADO: PASARELA DE TARJETA LIBÉLULA -->
+<div class="auth-modal chk-card-modal is-hidden" id="chkCardModal" role="dialog" aria-modal="true" aria-labelledby="chkCardModalTitle" aria-hidden="true">
+  <div class="auth-modal-backdrop" id="chkCardModalBackdrop"></div>
+  <div class="chk-card-modal-dialog">
+    <div class="chk-card-modal-head">
+      <div class="chk-card-modal-title-wrap">
+        <span class="chk-card-modal-icon"><i data-lucide="credit-card" aria-hidden="true"></i></span>
+        <div>
+          <h3 id="chkCardModalTitle">Pago con Tarjeta (Visa / Mastercard)</h3>
+          <small>Orden <strong id="chkCardModalOrderBadge">—</strong> · Confirmación automática cada 6s</small>
+        </div>
+      </div>
+      <div class="chk-card-modal-head-right">
+        <span class="checkout-card-charge-pill" id="chkCardChargeBadge">$us 0.00</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="chkModalVerifyBtn">
+          <i data-lucide="refresh-cw" aria-hidden="true"></i>
+          <span>Ya pagué</span>
+        </button>
+        <button type="button" class="chk-card-modal-close" id="chkCardModalClose" aria-label="Cerrar ventana de tarjeta">
+          <i data-lucide="x" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+    <div class="chk-card-modal-body">
+      <iframe id="chkCardPasarelaIframe"
+              class="chk-card-modal-iframe"
+              title="Pasarela Segura Libélula Tarjeta"
+              src=""></iframe>
+    </div>
+  </div>
+</div>
 @endsection

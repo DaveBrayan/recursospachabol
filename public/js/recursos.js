@@ -2806,11 +2806,20 @@
     const chkMethodQrBtn = document.getElementById('chkMethodQrBtn');
     const chkMethodCardBtn = document.getElementById('chkMethodCardBtn');
     const chkUsdCardNotice = document.getElementById('chkUsdCardNotice');
+    const chkGeneratePayBtnIcon = document.getElementById('chkGeneratePayBtnIcon');
     const chkGeneratePayBtnLabel = document.getElementById('chkGeneratePayBtnLabel');
     const chkCardGatewayWrap = document.getElementById('chkCardGatewayWrap');
+    const chkCardSummaryChargeBadge = document.getElementById('chkCardSummaryChargeBadge');
+    const chkOpenCardModalBtn = document.getElementById('chkOpenCardModalBtn');
+    const chkCardModal = document.getElementById('chkCardModal');
+    const chkCardModalBackdrop = document.getElementById('chkCardModalBackdrop');
+    const chkCardModalClose = document.getElementById('chkCardModalClose');
+    const chkModalVerifyBtn = document.getElementById('chkModalVerifyBtn');
+    const chkCardModalOrderBadge = document.getElementById('chkCardModalOrderBadge');
     const chkCardChargeBadge = document.getElementById('chkCardChargeBadge');
     const chkCardPasarelaIframe = document.getElementById('chkCardPasarelaIframe');
-    let chkSelectedPayMethod = getCurrency() === 'USD' ? 'tarjeta' : 'qr';
+    let lastCheckoutCurr = getCurrency();
+    let chkSelectedPayMethod = lastCheckoutCurr === 'USD' ? 'tarjeta' : 'qr';
     const chkStepper1 = document.getElementById('chkStepper1');
     const chkStepper2 = document.getElementById('chkStepper2');
     const chkStepper3 = document.getElementById('chkStepper3');
@@ -2948,7 +2957,10 @@
       const isUsd = curr === 'USD';
       if (isUsd) {
         chkSelectedPayMethod = 'tarjeta';
+      } else if (lastCheckoutCurr === 'USD' && curr === 'BOB') {
+        chkSelectedPayMethod = 'qr';
       }
+      lastCheckoutCurr = curr;
       if (chkMethodQrBtn) {
         chkMethodQrBtn.disabled = isUsd;
         chkMethodQrBtn.classList.toggle('is-active', !isUsd && chkSelectedPayMethod === 'qr');
@@ -2961,12 +2973,53 @@
       if (chkUsdCardNotice) {
         chkUsdCardNotice.classList.toggle('is-hidden', !isUsd);
       }
+      if (chkGeneratePayBtnIcon) {
+        chkGeneratePayBtnIcon.innerHTML = chkSelectedPayMethod === 'tarjeta'
+          ? '<i data-lucide="credit-card" aria-hidden="true"></i>'
+          : '<i data-lucide="qr-code" aria-hidden="true"></i>';
+      }
       if (chkGeneratePayBtnLabel) {
         chkGeneratePayBtnLabel.textContent = chkSelectedPayMethod === 'tarjeta'
-          ? 'Pagar con Tarjeta (Visa / Mastercard)'
-          : 'Generar Código QR de Pago (Libélula)';
+          ? 'Pagar con Tarjeta'
+          : 'Generar QR';
       }
+      refreshIcons();
     }
+
+    function openChkCardModal() {
+      if (!chkCardModal) return;
+      chkCardModal.classList.remove('is-hidden');
+      chkCardModal.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('menu-open');
+      refreshIcons();
+    }
+
+    function closeChkCardModal() {
+      if (!chkCardModal) return;
+      chkCardModal.classList.add('is-hidden');
+      chkCardModal.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('menu-open');
+    }
+
+    if (chkOpenCardModalBtn) {
+      chkOpenCardModalBtn.addEventListener('click', openChkCardModal);
+    }
+    if (chkCardModalBackdrop) {
+      chkCardModalBackdrop.addEventListener('click', closeChkCardModal);
+    }
+    if (chkCardModalClose) {
+      chkCardModalClose.addEventListener('click', closeChkCardModal);
+    }
+    if (chkModalVerifyBtn) {
+      chkModalVerifyBtn.addEventListener('click', function () {
+        verifyCheckoutPayment(true);
+      });
+    }
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && chkCardModal && !chkCardModal.classList.contains('is-hidden')) {
+        closeChkCardModal();
+      }
+    });
 
     if (chkMethodQrBtn) {
       chkMethodQrBtn.addEventListener('click', function () {
@@ -3043,6 +3096,7 @@
             clearInterval(chkPollTimer);
             chkPollTimer = null;
           }
+          closeChkCardModal();
           saveCart([]);
           saveCoupon(null);
           if (chkQrStatusBar) chkQrStatusBar.classList.add('is-paid');
@@ -3113,10 +3167,11 @@
         }
 
         chkGeneratePayBtn.disabled = true;
-        const origHtml = chkGeneratePayBtn.innerHTML;
-        chkGeneratePayBtn.innerHTML = chkSelectedPayMethod === 'tarjeta'
-          ? '<span>Conectando pasarela de tarjeta Libélula...</span>'
-          : '<span>Generando QR y orden en Libélula...</span>';
+        if (chkGeneratePayBtnLabel) {
+          chkGeneratePayBtnLabel.textContent = chkSelectedPayMethod === 'tarjeta'
+            ? 'Abriendo pasarela de tarjeta...'
+            : 'Generando QR...';
+        }
 
         try {
           const res = await postJson(checkoutWorkspace.dataset.registerUrl || '/api/checkout/libelula/registrar', payload);
@@ -3150,15 +3205,19 @@
           const isCardMode = (data.payment_method_choice === 'tarjeta' || chkSelectedPayMethod === 'tarjeta');
 
           if (isCardMode && data.url_pasarela_pagos) {
-            if (chkPaymentGrid) chkPaymentGrid.classList.add('is-card-mode');
+            if (chkPaymentGrid) chkPaymentGrid.classList.remove('is-card-mode');
             if (chkQrImageWrap) chkQrImageWrap.classList.add('is-hidden');
             if (chkDownloadQrBtn) chkDownloadQrBtn.classList.add('is-hidden');
             if (chkCardGatewayWrap) chkCardGatewayWrap.classList.remove('is-hidden');
+            if (chkCardSummaryChargeBadge) chkCardSummaryChargeBadge.textContent = chargeTxt;
             if (chkCardChargeBadge) chkCardChargeBadge.textContent = chargeTxt;
+            if (chkCardModalOrderBadge) chkCardModalOrderBadge.textContent = data.identificador || '—';
             if (chkCardPasarelaIframe) chkCardPasarelaIframe.src = data.url_pasarela_pagos;
             if (chkLibelulaPayLink) chkLibelulaPayLink.classList.add('is-hidden');
-            if (chkQrStatusText) chkQrStatusText.textContent = 'Pasarela de tarjeta lista. Ingresa los datos de tu tarjeta directamente aquí para completar el pago.';
+            if (chkQrStatusText) chkQrStatusText.textContent = 'Pasarela de tarjeta abierta en ventana modal. Completa el pago para habilitar tus descargas.';
+            openChkCardModal();
           } else {
+            closeChkCardModal();
             if (chkPaymentGrid) chkPaymentGrid.classList.remove('is-card-mode');
             if (chkCardGatewayWrap) chkCardGatewayWrap.classList.add('is-hidden');
             if (chkCardPasarelaIframe) chkCardPasarelaIframe.src = '';
@@ -3203,8 +3262,7 @@
           }
         } finally {
           chkGeneratePayBtn.disabled = false;
-          chkGeneratePayBtn.innerHTML = origHtml;
-          refreshIcons();
+          syncCheckoutPaymentMethodByCurrency();
         }
       });
     }

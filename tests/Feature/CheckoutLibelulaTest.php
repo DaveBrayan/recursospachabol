@@ -37,6 +37,8 @@ class CheckoutLibelulaTest extends TestCase
         $checkout->assertDontSee('id="chkDocComplement"', false);
         $checkout->assertDontSee('id="chkCompany"', false);
         $checkout->assertSee('id="chkGeneratePayBtn"', false);
+        $checkout->assertSee('id="chkGeneratePayBtnLabel"', false);
+        $checkout->assertSee('Generar QR');
         $checkout->assertSee('id="chkMethodQrBtn"', false);
         $checkout->assertSee('id="chkMethodCardBtn"', false);
         $checkout->assertSee('Moneda activa en <strong>Dólares (USD)</strong>: el cobro se procesará mediante <strong>Pago con Tarjeta</strong>.', false);
@@ -44,6 +46,8 @@ class CheckoutLibelulaTest extends TestCase
         $checkout->assertSee('id="chkPaymentResultBox"', false);
         $checkout->assertSee('id="chkQrImageWrap"', false);
         $checkout->assertSee('id="chkCardGatewayWrap"', false);
+        $checkout->assertSee('id="chkOpenCardModalBtn"', false);
+        $checkout->assertSee('id="chkCardModal"', false);
         $checkout->assertSee('id="chkCardPasarelaIframe"', false);
         $checkout->assertDontSee('id="chkCardExternalLink"', false);
         $checkout->assertSee('id="chkDownloadQrBtn"', false);
