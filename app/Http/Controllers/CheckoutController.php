@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Services\CatalogoRecursosService;
 use App\Services\LibelulaGatewayService;
+use App\Services\PayPalGatewayService;
 use App\Services\RecursosCmsSyncService;
 use App\Services\RecursosMailService;
 use Illuminate\Http\JsonResponse;
@@ -19,23 +20,35 @@ class CheckoutController extends Controller
     public function __construct(
         private CatalogoRecursosService $catalogoService,
         private LibelulaGatewayService $libelula,
+        private PayPalGatewayService $paypal,
         private RecursosMailService $mailService
     ) {
     }
 
     /**
-     * Página dedicada de Checkout (Login / Registro + Datos + QR / Pago Libélula).
+     * Página dedicada de Checkout (Login / Registro + Datos + QR / Tarjeta Libélula / PayPal).
      */
     public function index(): View
     {
         $user = Auth::user();
         $gw = $this->libelula->getConfig();
+        $ppCfg = $this->paypal->getConfig();
         $currencyCfg = app(RecursosCmsSyncService::class)->getCurrencySettings();
         $gatewayReady = $gw['appkey'] !== '';
+        $paypalReady = $this->paypal->isEnabled();
+        $paypalClientId = $paypalReady ? $ppCfg['client_id'] : '';
         $moneda = $currencyCfg['default_currency'] ?? ($gw['moneda'] ?? 'BOB');
         $emiteFactura = (bool) ($gw['emite_factura'] ?? false);
 
-        return view('checkout', compact('user', 'gatewayReady', 'moneda', 'emiteFactura', 'currencyCfg'));
+        return view('checkout', compact(
+            'user',
+            'gatewayReady',
+            'paypalReady',
+            'paypalClientId',
+            'moneda',
+            'emiteFactura',
+            'currencyCfg'
+        ));
     }
 
     /**
@@ -395,6 +408,298 @@ class CheckoutController extends Controller
             'order_id' => $order->id,
             'invoice_number' => $order->invoice_number,
         ]);
+    }
+
+    /**
+     * Crea una orden PayPal Checkout v2 en USD (POST /api/checkout/paypal/create-order).
+     */
+    public function crearOrdenPayPal(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json([
+                'ok' => false,
+                'require_auth' => true,
+                'message' => 'Inicia sesión o crea tu cuenta en el Paso 1 para pagar con PayPal.',
+            ], 401);
+        }
+
+        if (!$this->paypal->isEnabled()) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'PayPal Checkout no está habilitado o faltan credenciales en PachaDash → Ajustes → Pasarela de Pagos.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'nombre_cliente' => ['required', 'string', 'min:2', 'max:100'],
+            'apellido_cliente' => ['required', 'string', 'min:2', 'max:100'],
+            'email_cliente' => ['required', 'email', 'max:190'],
+            'telefono' => ['nullable', 'string', 'max:40'],
+            'coupon_code' => ['nullable', 'string', 'max:40'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.slug' => ['required', 'string', 'max:180'],
+        ], [
+            'nombre_cliente.required' => 'Ingresa tu nombre.',
+            'apellido_cliente.required' => 'Ingresa tu apellido.',
+            'email_cliente.required' => 'Ingresa tu correo para comprobante y acceso.',
+            'items.required' => 'Tu carrito está vacío.',
+        ]);
+
+        $catalogo = $this->catalogoService->catalogo();
+        $orderItems = [];
+        $subtotal = 0.0;
+        $usdSubtotal = 0.0;
+
+        $currencyCfg = app(RecursosCmsSyncService::class)->getCurrencySettings();
+        $exchangeRate = max(0.1, (float) ($currencyCfg['usd_exchange_rate'] ?? 6.96));
+
+        foreach ($validated['items'] as $reqItem) {
+            $slug = (string) $reqItem['slug'];
+            if (!isset($catalogo[$slug])) {
+                continue;
+            }
+            $prod = $catalogo[$slug];
+            $price = round((float) $prod['price_bob'], 2);
+            $subtotal += $price;
+            $usdSubtotal += round($price / $exchangeRate, 2);
+
+            $orderItems[] = [
+                'product_slug' => $prod['slug'],
+                'product_title' => $prod['full_title'],
+                'category_label' => $prod['category'] ?? 'Recursos Digitales',
+                'unit_price_bob' => $price,
+                'quantity' => 1,
+                'subtotal_bob' => $price,
+            ];
+        }
+
+        if (empty($orderItems)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Los productos seleccionados no están disponibles en el catálogo.',
+            ], 422);
+        }
+
+        $billingEmail = mb_strtolower(trim($validated['email_cliente']));
+        $emailTakenByOther = \App\Models\User::whereRaw('LOWER(email) = ?', [$billingEmail])
+            ->where('id', '!=', $user->id)
+            ->exists();
+        if ($emailTakenByOther) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'El correo electrónico ingresado ya pertenece a otra cuenta registrada.',
+                'errors' => ['email_cliente' => ['Este correo ya está registrado por otro usuario.']],
+            ], 422);
+        }
+
+        $couponPct = $this->resolveCouponPercent($validated['coupon_code'] ?? '');
+        $couponCode = $couponPct > 0 ? strtoupper(trim((string) $validated['coupon_code'])) : null;
+        $discountBob = round($subtotal * ($couponPct / 100), 2);
+        $totalBob = max(0, round($subtotal - $discountBob, 2));
+        $usdDiscount = $couponPct > 0 ? round($usdSubtotal * ($couponPct / 100), 2) : 0.0;
+        $totalUsd = max(0.01, round($usdSubtotal - $usdDiscount, 2));
+
+        $firstName = trim($validated['nombre_cliente']);
+        $lastName = trim($validated['apellido_cliente']);
+        $user->update(array_filter([
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'name' => trim($firstName . ' ' . $lastName),
+            'phone' => trim((string) ($validated['telefono'] ?? '')) ?: null,
+        ], fn($v) => $v !== null));
+
+        $identificador = 'PP-' . date('YmdHis') . '-' . strtoupper(Str::random(6));
+        $invoiceNumber = 'REC-' . date('Y') . '-' . strtoupper(Str::random(6));
+
+        $order = Order::create([
+            'user_id' => $user->id,
+            'invoice_number' => $invoiceNumber,
+            'authorization_code' => 'PP-PEND',
+            'libelula_identificador' => $identificador,
+            'billing_name' => trim($firstName . ' ' . $lastName),
+            'billing_email' => $validated['email_cliente'],
+            'billing_nit' => (string) ($user->nit ?: '0'),
+            'billing_company' => (string) ($user->company ?: trim($firstName . ' ' . $lastName)),
+            'payment_method' => 'PayPal (USD)',
+            'status' => 'Pendiente',
+            'coupon_code' => $couponCode,
+            'discount_percent' => $couponPct,
+            'subtotal_bob' => $subtotal,
+            'discount_bob' => $discountBob,
+            'total_bob' => $totalBob,
+            'purchased_at' => now(),
+        ]);
+        $order->items()->createMany($orderItems);
+
+        $res = $this->paypal->createOrder([
+            'total_usd' => $totalUsd,
+            'identificador' => $identificador,
+            'invoice_number' => $invoiceNumber,
+            'description' => 'Compra Recursos Pachabol (' . count($orderItems) . ' pack' . (count($orderItems) > 1 ? 's' : '') . ')',
+        ]);
+
+        $ppData = is_array($res['data']) ? $res['data'] : [];
+        if (!$res['ok'] || empty($ppData['id'])) {
+            $order->update([
+                'libelula_raw_response' => json_encode($ppData ?: ['error' => $res['message']], JSON_UNESCAPED_UNICODE),
+            ]);
+            return response()->json([
+                'ok' => false,
+                'message' => $res['message'],
+                'paypal' => $ppData,
+            ], 422);
+        }
+
+        $approveUrl = '';
+        foreach (($ppData['links'] ?? []) as $lnk) {
+            if (($lnk['rel'] ?? '') === 'approve' && !empty($lnk['href'])) {
+                $approveUrl = (string) $lnk['href'];
+                break;
+            }
+        }
+
+        $order->update([
+            'libelula_transaction_id' => (string) $ppData['id'],
+            'libelula_payment_url' => $approveUrl ?: null,
+            'libelula_raw_response' => json_encode($ppData, JSON_UNESCAPED_UNICODE),
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'order_id' => $order->id,
+            'identificador' => $identificador,
+            'paypal_order_id' => (string) $ppData['id'],
+            'approve_url' => $approveUrl,
+            'total_usd' => $totalUsd,
+            'exchange_rate' => $exchangeRate,
+        ]);
+    }
+
+    /**
+     * Captura y confirma el pago en PayPal tras aprobación del cliente.
+     */
+    public function capturarOrdenPayPal(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json(['ok' => false, 'message' => 'Sesión no iniciada.'], 401);
+        }
+
+        $paypalOrderId = trim((string) $request->input('paypal_order_id', ''));
+        $orderId = $request->input('order_id');
+
+        if ($paypalOrderId === '' && empty($orderId)) {
+            return response()->json(['ok' => false, 'message' => 'Falta identificador de orden PayPal.'], 422);
+        }
+
+        $order = Order::where('user_id', $user->id)
+            ->when($orderId, fn($q) => $q->where('id', $orderId))
+            ->when($paypalOrderId !== '', fn($q) => $q->where('libelula_transaction_id', $paypalOrderId))
+            ->first();
+
+        if (!$order) {
+            return response()->json(['ok' => false, 'message' => 'Orden no encontrada.'], 404);
+        }
+
+        if ($order->status === 'Pagado') {
+            return response()->json([
+                'ok' => true,
+                'paid' => true,
+                'status' => 'Pagado',
+                'redirect_url' => route('perfil'),
+                'message' => '¡Pago confirmado en PayPal! Tus recursos ya están habilitados en Mi Perfil.',
+            ]);
+        }
+
+        $targetPpId = $paypalOrderId ?: (string) $order->libelula_transaction_id;
+        $cap = $this->paypal->captureOrder($targetPpId);
+        $data = is_array($cap['data']) ? $cap['data'] : [];
+        $topStatus = strtoupper((string) ($data['status'] ?? ''));
+        $captureObj = $data['purchase_units'][0]['payments']['captures'][0] ?? [];
+        $captureStatus = strtoupper((string) ($captureObj['status'] ?? ''));
+
+        if (!$cap['ok'] || ($topStatus !== 'COMPLETED' && $captureStatus !== 'COMPLETED')) {
+            return response()->json([
+                'ok' => false,
+                'paid' => false,
+                'message' => $cap['message'] ?: 'PayPal no confirmó la captura del pago.',
+                'paypal' => $data,
+            ], 422);
+        }
+
+        $captureId = (string) ($captureObj['id'] ?? $targetPpId);
+        $order->update([
+            'status' => 'Pagado',
+            'payment_method' => 'PayPal (USD)',
+            'authorization_code' => $captureId ?: $targetPpId,
+            'libelula_codigo_recaudacion' => $captureId ?: null,
+            'purchased_at' => now(),
+            'libelula_raw_response' => json_encode($data, JSON_UNESCAPED_UNICODE),
+        ]);
+
+        $this->mailService->sendPurchaseConfirmation($order);
+
+        return response()->json([
+            'ok' => true,
+            'paid' => true,
+            'status' => 'Pagado',
+            'capture_id' => $captureId,
+            'redirect_url' => route('perfil'),
+            'message' => '¡Pago confirmado con PayPal! Tus recursos ya están desbloqueados en Mi Perfil.',
+        ]);
+    }
+
+    /**
+     * Webhook oficial de PayPal (POST /api/paypal/webhook).
+     */
+    public function paypalWebhook(Request $request): JsonResponse
+    {
+        $event = $request->json()->all();
+        if (!is_array($event) || empty($event['event_type'])) {
+            $event = $request->all();
+        }
+
+        if (!$this->paypal->verifyWebhookSignature($request->headers->all(), $event)) {
+            return response()->json(['ok' => false, 'message' => 'Firma de webhook PayPal inválida.'], 401);
+        }
+
+        $eventType = strtoupper((string) ($event['event_type'] ?? ''));
+        $resource = is_array($event['resource'] ?? null) ? $event['resource'] : [];
+
+        if (!in_array($eventType, ['PAYMENT.CAPTURE.COMPLETED', 'CHECKOUT.ORDER.COMPLETED', 'CHECKOUT.ORDER.APPROVED'], true)) {
+            return response()->json(['ok' => true, 'ignored' => $eventType]);
+        }
+
+        $customId = trim((string) ($resource['custom_id'] ?? ($resource['purchase_units'][0]['custom_id'] ?? '')));
+        $ppOrderId = trim((string) ($resource['supplementary_data']['related_ids']['order_id'] ?? ($resource['id'] ?? '')));
+        $captureId = trim((string) ($resource['id'] ?? ''));
+
+        $order = Order::when($customId !== '', fn($q) => $q->where('libelula_identificador', $customId))
+            ->when($customId === '' && $ppOrderId !== '', fn($q) => $q->where('libelula_transaction_id', $ppOrderId))
+            ->first();
+
+        if (!$order && $ppOrderId !== '') {
+            $order = Order::where('libelula_transaction_id', $ppOrderId)->first();
+        }
+
+        if (!$order) {
+            return response()->json(['ok' => true, 'matched' => false]);
+        }
+
+        if ($order->status !== 'Pagado' && $eventType !== 'CHECKOUT.ORDER.APPROVED') {
+            $order->update([
+                'status' => 'Pagado',
+                'payment_method' => 'PayPal (USD)',
+                'authorization_code' => $captureId ?: ($order->libelula_transaction_id ?: 'PP-WH'),
+                'libelula_codigo_recaudacion' => $captureId ?: $order->libelula_codigo_recaudacion,
+                'purchased_at' => now(),
+                'libelula_raw_response' => json_encode($event, JSON_UNESCAPED_UNICODE),
+            ]);
+            $this->mailService->sendPurchaseConfirmation($order);
+        }
+
+        return response()->json(['ok' => true, 'matched' => true, 'order_id' => $order->id]);
     }
 
     protected function resolveCouponPercent(string $rawCode): int

@@ -2805,9 +2805,18 @@
     const chkGrandCurrencyTag = document.getElementById('chkGrandCurrencyTag');
     const chkMethodQrBtn = document.getElementById('chkMethodQrBtn');
     const chkMethodCardBtn = document.getElementById('chkMethodCardBtn');
+    const chkMethodPaypalBtn = document.getElementById('chkMethodPaypalBtn');
     const chkUsdCardNotice = document.getElementById('chkUsdCardNotice');
     const chkGeneratePayBtnIcon = document.getElementById('chkGeneratePayBtnIcon');
     const chkGeneratePayBtnLabel = document.getElementById('chkGeneratePayBtnLabel');
+    const chkPayPalContainer = document.getElementById('chkPayPalContainer');
+    const chkPayPalUsdAmount = document.getElementById('chkPayPalUsdAmount');
+    const chkPayPalBtnWrap = document.getElementById('paypal-button-container');
+    const chkPayPalLoadingNote = document.getElementById('chkPayPalLoadingNote');
+    const paypalEnabled = checkoutWorkspace.dataset.paypalEnabled === '1';
+    const paypalClientId = (checkoutWorkspace.dataset.paypalClientId || '').trim();
+    let paypalButtonsRendered = false;
+    let paypalSdkLoading = false;
     const chkCardGatewayWrap = document.getElementById('chkCardGatewayWrap');
     const chkCardSummaryChargeBadge = document.getElementById('chkCardSummaryChargeBadge');
     const chkOpenCardModalBtn = document.getElementById('chkOpenCardModalBtn');
@@ -2952,13 +2961,153 @@
       refreshIcons();
     };
 
+    function computeCheckoutUsdTotal() {
+      const items = getCart();
+      const coupon = getCoupon();
+      let usdSub = 0;
+      items.forEach(function (it) {
+        usdSub += Math.round((Number(it.price || 0) / USD_RATE) * 100) / 100;
+      });
+      const pct = coupon && coupon.percent ? Number(coupon.percent) : 0;
+      const usdDisc = pct > 0 ? Math.round((usdSub * (pct / 100)) * 100) / 100 : 0;
+      return Math.max(0.01, Math.round((usdSub - usdDisc) * 100) / 100);
+    }
+
+    function ensurePayPalButtonsRendered() {
+      if (!paypalEnabled || !paypalClientId || !chkPayPalBtnWrap) return;
+      if (paypalButtonsRendered) return;
+
+      function renderBtns() {
+        if (!window.paypal || typeof window.paypal.Buttons !== 'function' || paypalButtonsRendered) return;
+        paypalButtonsRendered = true;
+        if (chkPayPalLoadingNote) chkPayPalLoadingNote.classList.add('is-hidden');
+
+        window.paypal.Buttons({
+          style: { layout: 'vertical', color: 'gold', shape: 'pill', label: 'paypal' },
+          createOrder: async function () {
+            const items = getCart();
+            if (!items.length) throw new Error('Tu carrito está vacío.');
+
+            if (checkoutWorkspace.dataset.authenticated !== '1') {
+              if (chkPayFeedback) {
+                chkPayFeedback.textContent = 'Inicia sesión o crea tu cuenta en el Paso 1 para pagar con PayPal.';
+                chkPayFeedback.className = 'auth-alert is-error';
+              }
+              openCheckoutAuthModal('login');
+              throw new Error('Autenticación requerida');
+            }
+
+            if (chkPayFeedback) {
+              chkPayFeedback.className = 'auth-alert is-hidden';
+              chkPayFeedback.textContent = '';
+            }
+
+            const payload = {
+              nombre_cliente: (document.getElementById('chkFirstName')?.value || '').trim(),
+              apellido_cliente: (document.getElementById('chkLastName')?.value || '').trim(),
+              email_cliente: (document.getElementById('chkEmail')?.value || '').trim(),
+              telefono: (document.getElementById('chkPhone')?.value || '').trim(),
+              coupon_code: (getCoupon() || {}).code || '',
+              items: items.map(function (i) { return { slug: i.slug }; })
+            };
+
+            const res = await postJson(checkoutWorkspace.dataset.paypalCreateUrl || '/api/checkout/paypal/create-order', payload);
+            const data = res.data || {};
+            if (!res.ok || !data.ok || !data.paypal_order_id) {
+              let errMsg = data.message || 'No se pudo iniciar la orden de PayPal.';
+              if (data.errors) {
+                const first = Object.values(data.errors)[0];
+                if (Array.isArray(first) && first[0]) errMsg = first[0];
+              }
+              if (chkPayFeedback) {
+                chkPayFeedback.textContent = errMsg;
+                chkPayFeedback.className = 'auth-alert is-error';
+              }
+              throw new Error(errMsg);
+            }
+
+            chkActiveOrderId = data.order_id;
+            chkActiveIdentificador = data.identificador;
+            return data.paypal_order_id;
+          },
+          onApprove: async function (ppData) {
+            if (chkPayFeedback) {
+              chkPayFeedback.textContent = 'Confirmando pago con PayPal...';
+              chkPayFeedback.className = 'auth-alert is-success';
+            }
+            const res = await postJson(checkoutWorkspace.dataset.paypalCaptureUrl || '/api/checkout/paypal/capture-order', {
+              order_id: chkActiveOrderId,
+              paypal_order_id: ppData.orderID
+            });
+            const data = res.data || {};
+            if (!res.ok || !data.paid) {
+              if (chkPayFeedback) {
+                chkPayFeedback.textContent = data.message || 'No se pudo capturar el pago en PayPal.';
+                chkPayFeedback.className = 'auth-alert is-error';
+              }
+              return;
+            }
+            saveCart([]);
+            saveCoupon(null);
+            const perfilUrl = data.redirect_url || checkoutWorkspace.dataset.perfilUrl || '/mi-perfil';
+            if (window.Swal) {
+              Swal.fire({
+                icon: 'success',
+                title: '¡Pago Confirmado!',
+                text: data.message || 'Tus recursos ya están disponibles en Mi Perfil.',
+                confirmButtonColor: '#05b66c',
+                confirmButtonText: 'Ir a Mis Descargas'
+              }).then(function () {
+                window.location.href = perfilUrl;
+              });
+            } else {
+              window.location.href = perfilUrl;
+            }
+          },
+          onError: function () {
+            if (chkPayFeedback) {
+              chkPayFeedback.textContent = 'PayPal no pudo completar el cobro. Verifica tus datos o intenta nuevamente.';
+              chkPayFeedback.className = 'auth-alert is-error';
+            }
+          }
+        }).render('#paypal-button-container');
+      }
+
+      if (window.paypal && typeof window.paypal.Buttons === 'function') {
+        renderBtns();
+        return;
+      }
+
+      if (paypalSdkLoading) return;
+      paypalSdkLoading = true;
+      if (chkPayPalLoadingNote) chkPayPalLoadingNote.classList.remove('is-hidden');
+
+      const s = document.createElement('script');
+      s.src = 'https://www.paypal.com/sdk/js?client-id=' + encodeURIComponent(paypalClientId) + '&currency=USD&intent=capture';
+      s.async = true;
+      s.onload = function () {
+        paypalSdkLoading = false;
+        renderBtns();
+      };
+      s.onerror = function () {
+        paypalSdkLoading = false;
+        if (chkPayPalLoadingNote) {
+          chkPayPalLoadingNote.textContent = 'No se pudo cargar el SDK de PayPal. Verifica tu conexión o el Client ID en PachaDash.';
+        }
+      };
+      document.head.appendChild(s);
+    }
+
     function syncCheckoutPaymentMethodByCurrency(currOverride) {
       const curr = currOverride || getCurrency();
       const isUsd = curr === 'USD';
-      if (isUsd) {
+      if (isUsd && chkSelectedPayMethod === 'qr') {
         chkSelectedPayMethod = 'tarjeta';
-      } else if (lastCheckoutCurr === 'USD' && curr === 'BOB') {
+      } else if (lastCheckoutCurr === 'USD' && curr === 'BOB' && chkSelectedPayMethod === 'tarjeta') {
         chkSelectedPayMethod = 'qr';
+      }
+      if (!paypalEnabled && chkSelectedPayMethod === 'paypal') {
+        chkSelectedPayMethod = isUsd ? 'tarjeta' : 'qr';
       }
       lastCheckoutCurr = curr;
       if (chkMethodQrBtn) {
@@ -2970,8 +3119,25 @@
         chkMethodCardBtn.classList.toggle('is-active', chkSelectedPayMethod === 'tarjeta');
         chkMethodCardBtn.setAttribute('aria-pressed', chkSelectedPayMethod === 'tarjeta' ? 'true' : 'false');
       }
+      if (chkMethodPaypalBtn) {
+        chkMethodPaypalBtn.classList.toggle('is-active', chkSelectedPayMethod === 'paypal');
+        chkMethodPaypalBtn.setAttribute('aria-pressed', chkSelectedPayMethod === 'paypal' ? 'true' : 'false');
+      }
+      const isPaypal = chkSelectedPayMethod === 'paypal';
       if (chkUsdCardNotice) {
-        chkUsdCardNotice.classList.toggle('is-hidden', !isUsd);
+        chkUsdCardNotice.classList.toggle('is-hidden', !isUsd || isPaypal);
+      }
+      if (chkGeneratePayBtn) {
+        chkGeneratePayBtn.classList.toggle('is-hidden', isPaypal);
+      }
+      if (chkPayPalContainer) {
+        chkPayPalContainer.classList.toggle('is-hidden', !isPaypal);
+        if (chkPayPalUsdAmount) {
+          chkPayPalUsdAmount.textContent = '$us ' + computeCheckoutUsdTotal().toFixed(2) + ' USD';
+        }
+        if (isPaypal) {
+          ensurePayPalButtonsRendered();
+        }
       }
       if (chkGeneratePayBtnIcon) {
         chkGeneratePayBtnIcon.innerHTML = chkSelectedPayMethod === 'tarjeta'
@@ -3031,6 +3197,12 @@
     if (chkMethodCardBtn) {
       chkMethodCardBtn.addEventListener('click', function () {
         chkSelectedPayMethod = 'tarjeta';
+        syncCheckoutPaymentMethodByCurrency();
+      });
+    }
+    if (chkMethodPaypalBtn) {
+      chkMethodPaypalBtn.addEventListener('click', function () {
+        chkSelectedPayMethod = 'paypal';
         syncCheckoutPaymentMethodByCurrency();
       });
     }

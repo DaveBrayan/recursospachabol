@@ -61,6 +61,10 @@
          data-authenticated="{{ $user ? '1' : '0' }}"
          data-register-url="{{ route('api.checkout.registrar') }}"
          data-verify-url="{{ route('api.checkout.verificar') }}"
+         data-paypal-enabled="{{ !empty($paypalReady) ? '1' : '0' }}"
+         data-paypal-client-id="{{ $paypalClientId ?? '' }}"
+         data-paypal-create-url="{{ route('api.checkout.paypal.create') }}"
+         data-paypal-capture-url="{{ route('api.checkout.paypal.capture') }}"
          data-login-url="{{ route('api.auth.login') }}"
          data-signup-url="{{ route('api.auth.register') }}"
          data-perfil-url="{{ route('perfil') }}"
@@ -179,7 +183,7 @@
           </div>
         @endif
 
-        <div class="checkout-pay-methods" id="chkMethodSelector" role="radiogroup" aria-label="Elegir método de pago">
+        <div class="checkout-pay-methods {{ !empty($paypalReady) ? 'is-3-methods' : '' }}" id="chkMethodSelector" role="radiogroup" aria-label="Elegir método de pago">
           <button type="button" class="checkout-pay-method-btn is-active" id="chkMethodQrBtn" data-pay-method="qr" aria-pressed="true">
             <span class="checkout-pm-icon"><i data-lucide="qr-code" aria-hidden="true"></i></span>
             <span class="checkout-pm-text">
@@ -194,6 +198,15 @@
               <small>Visa / Mastercard · BOB o USD</small>
             </span>
           </button>
+          @if(!empty($paypalReady))
+            <button type="button" class="checkout-pay-method-btn" id="chkMethodPaypalBtn" data-pay-method="paypal" aria-pressed="false">
+              <span class="checkout-pm-icon checkout-pm-icon--paypal"><i data-lucide="wallet" aria-hidden="true"></i></span>
+              <span class="checkout-pm-text">
+                <strong>PayPal</strong>
+                <small>Saldo PayPal o tarjeta (USD)</small>
+              </span>
+            </button>
+          @endif
         </div>
 
         <div class="checkout-usd-note is-hidden" id="chkUsdCardNotice" role="status">
@@ -207,6 +220,20 @@
           <span id="chkGeneratePayBtnIcon"><i data-lucide="qr-code" aria-hidden="true"></i></span>
           <span id="chkGeneratePayBtnLabel">Generar QR</span>
         </button>
+
+        @if(!empty($paypalReady))
+          <div class="checkout-paypal-stage is-hidden" id="chkPayPalContainer">
+            <div class="checkout-paypal-head">
+              <div>
+                <strong><i data-lucide="wallet" aria-hidden="true"></i> Pagar de forma segura con PayPal</strong>
+                <small>Se abrirá la ventana oficial de PayPal en Dólares Estadounidenses (USD)</small>
+              </div>
+              <span class="checkout-card-charge-pill" id="chkPayPalUsdAmount">$us 0.00 USD</span>
+            </div>
+            <div id="paypal-button-container" class="checkout-paypal-btn-wrap"></div>
+            <small class="checkout-paypal-status is-hidden" id="chkPayPalLoadingNote">Cargando botones oficiales de PayPal...</small>
+          </div>
+        @endif
 
         <!-- RESULTADO: QR SIMPLE O RESUMEN + MODAL DE TARJETA -->
         <div class="checkout-qr-stage is-hidden" id="chkPaymentResultBox">

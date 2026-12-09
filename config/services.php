@@ -41,4 +41,13 @@ return [
         'moneda' => env('LIBELULA_MONEDA', 'BOB'),
     ],
 
+    'paypal' => [
+        'enabled' => (bool) env('PAYPAL_ENABLED', false),
+        'environment' => env('PAYPAL_ENVIRONMENT', 'sandbox'),
+        'client_id' => env('PAYPAL_CLIENT_ID', ''),
+        'client_secret' => env('PAYPAL_CLIENT_SECRET', ''),
+        'webhook_id' => env('PAYPAL_WEBHOOK_ID', ''),
+        'brand_name' => env('PAYPAL_BRAND_NAME', 'Recursos Pachabol'),
+    ],
+
 ];

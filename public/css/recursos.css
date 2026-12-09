@@ -4485,8 +4485,66 @@ svg.lucide {
   display: block;
 }
 
+.checkout-pay-methods.is-3-methods {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.checkout-pm-icon--paypal {
+  background: #e8f1ff;
+  color: #00457c;
+}
+
+.checkout-pay-method-btn.is-active .checkout-pm-icon--paypal {
+  background: #003087;
+  color: #ffffff;
+}
+
+.checkout-paypal-stage {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1.5px solid #c7dafc;
+  background: linear-gradient(155deg, #f8fbff 0%, #ffffff 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.checkout-paypal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.checkout-paypal-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--navy);
+}
+
+.checkout-paypal-head small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.checkout-paypal-btn-wrap {
+  min-height: 48px;
+}
+
+.checkout-paypal-status {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
 @media (max-width: 680px) {
-  .checkout-pay-methods {
+  .checkout-pay-methods,
+  .checkout-pay-methods.is-3-methods {
     grid-template-columns: 1fr;
   }
 

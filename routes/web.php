@@ -26,6 +26,9 @@ Route::get('/checkout', [CheckoutController::class, 'index'])->name('checkout');
 Route::post('/api/checkout/libelula/registrar', [CheckoutController::class, 'registrarPago'])->name('api.checkout.registrar');
 Route::post('/api/checkout/libelula/verificar', [CheckoutController::class, 'verificarEstado'])->name('api.checkout.verificar');
 Route::match(['get', 'post'], '/api/libelula/callback', [CheckoutController::class, 'libelulaCallback'])->name('api.libelula.callback');
+Route::post('/api/checkout/paypal/create-order', [CheckoutController::class, 'crearOrdenPayPal'])->name('api.checkout.paypal.create');
+Route::post('/api/checkout/paypal/capture-order', [CheckoutController::class, 'capturarOrdenPayPal'])->name('api.checkout.paypal.capture');
+Route::post('/api/paypal/webhook', [CheckoutController::class, 'paypalWebhook'])->name('api.paypal.webhook');
 
 Route::get('/api/recursos/buscar', [RecursoController::class, 'buscar'])->name('api.recursos.buscar');
 Route::post('/api/cupon/validar', [RecursoController::class, 'validarCupon'])->name('api.cupon.validar');
