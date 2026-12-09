@@ -18,7 +18,7 @@ class CheckoutLibelulaTest extends TestCase
     {
         $home = $this->get('/');
         $home->assertStatus(200);
-        $home->assertSee('Ir a Pagar · Generar QR');
+        $home->assertSee('Realizar Pago');
         $home->assertSee('id="cartWhatsappBtn"', false);
         $home->assertSee('data-checkout-url="' . route('checkout') . '"', false);
 
@@ -27,16 +27,25 @@ class CheckoutLibelulaTest extends TestCase
         $checkout->assertSee('class="store-hero"', false);
         $checkout->assertSee('id="checkoutWorkspace"', false);
         $checkout->assertSee('id="chkStepper1"', false);
-        $checkout->assertSee('id="chkLoginForm"', false);
-        $checkout->assertSee('id="chkRegisterForm"', false);
+        $checkout->assertSee('id="chkOpenLoginModalBtn"', false);
+        $checkout->assertSee('id="chkOpenRegisterModalBtn"', false);
+        $checkout->assertDontSee('id="chkLoginForm"', false);
+        $checkout->assertDontSee('id="chkRegisterForm"', false);
         $checkout->assertSee('id="chkBillingForm"', false);
+        $checkout->assertDontSee('id="chkDocType"', false);
+        $checkout->assertDontSee('id="chkDocNumber"', false);
+        $checkout->assertDontSee('id="chkDocComplement"', false);
+        $checkout->assertDontSee('id="chkCompany"', false);
         $checkout->assertSee('id="chkGeneratePayBtn"', false);
         $checkout->assertSee('id="chkMethodQrBtn"', false);
         $checkout->assertSee('id="chkMethodCardBtn"', false);
+        $checkout->assertSee('Moneda activa en <strong>Dólares (USD)</strong>: el cobro se procesará mediante <strong>Pago con Tarjeta</strong>.', false);
+        $checkout->assertDontSee('al tipo de cambio configurado', false);
         $checkout->assertSee('id="chkPaymentResultBox"', false);
         $checkout->assertSee('id="chkQrImageWrap"', false);
         $checkout->assertSee('id="chkCardGatewayWrap"', false);
         $checkout->assertSee('id="chkCardPasarelaIframe"', false);
+        $checkout->assertDontSee('id="chkCardExternalLink"', false);
         $checkout->assertSee('id="chkDownloadQrBtn"', false);
         $checkout->assertSee('id="chkLibelulaPayLink"', false);
         $checkout->assertDontSee('id="chkLibelulaIframe"', false);
@@ -238,9 +247,6 @@ class CheckoutLibelulaTest extends TestCase
             'nombre_cliente' => 'Carla',
             'apellido_cliente' => 'Gómez',
             'email_cliente' => 'carla@pachabol.com',
-            'codigo_tipo_documento' => '1',
-            'numero_documento' => '4829103',
-            'razon_social' => 'Carla Gómez',
             'items' => [
                 ['slug' => 'sistema-gerencial-360'],
             ],

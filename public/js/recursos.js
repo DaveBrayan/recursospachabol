@@ -1735,8 +1735,8 @@
           setTimeout(function () { window.location.href = dest; }, 350);
           return;
         }
-        if (document.body.classList.contains('page-perfil')) {
-          setTimeout(function () { window.location.reload(); }, 450);
+        if (document.body.classList.contains('page-perfil') || document.body.classList.contains('page-checkout')) {
+          setTimeout(function () { window.location.reload(); }, 350);
           return;
         }
         setTimeout(closeAuthModal, 750);
@@ -2788,15 +2788,13 @@
     const chkUserEmailDisplay = document.getElementById('chkUserEmailDisplay');
     const chkSwitchAccountBtn = document.getElementById('chkSwitchAccountBtn');
 
-    const chkTabLoginBtn = document.getElementById('chkTabLoginBtn');
-    const chkTabRegisterBtn = document.getElementById('chkTabRegisterBtn');
-    const chkLoginForm = document.getElementById('chkLoginForm');
-    const chkRegisterForm = document.getElementById('chkRegisterForm');
-    const chkAuthFeedback = document.getElementById('chkAuthFeedback');
+    const chkOpenLoginModalBtn = document.getElementById('chkOpenLoginModalBtn');
+    const chkOpenRegisterModalBtn = document.getElementById('chkOpenRegisterModalBtn');
 
     const chkGeneratePayBtn = document.getElementById('chkGeneratePayBtn');
     const chkPayFeedback = document.getElementById('chkPayFeedback');
     const chkPaymentResultBox = document.getElementById('chkPaymentResultBox');
+    const chkPaymentGrid = document.getElementById('chkPaymentGrid');
     const chkQrStatusBar = document.getElementById('chkQrStatusBar');
     const chkQrStatusText = document.getElementById('chkQrStatusText');
     const chkQrImageWrap = document.getElementById('chkQrImageWrap');
@@ -2812,7 +2810,6 @@
     const chkCardGatewayWrap = document.getElementById('chkCardGatewayWrap');
     const chkCardChargeBadge = document.getElementById('chkCardChargeBadge');
     const chkCardPasarelaIframe = document.getElementById('chkCardPasarelaIframe');
-    const chkCardExternalLink = document.getElementById('chkCardExternalLink');
     let chkSelectedPayMethod = getCurrency() === 'USD' ? 'tarjeta' : 'qr';
     const chkStepper1 = document.getElementById('chkStepper1');
     const chkStepper2 = document.getElementById('chkStepper2');
@@ -2834,15 +2831,10 @@
       if (meta) meta.setAttribute('content', token);
     }
 
-    function setCheckoutAuthMode(mode) {
-      const isReg = mode === 'register';
-      if (chkTabLoginBtn) chkTabLoginBtn.classList.toggle('is-active', !isReg);
-      if (chkTabRegisterBtn) chkTabRegisterBtn.classList.toggle('is-active', isReg);
-      if (chkLoginForm) chkLoginForm.classList.toggle('is-hidden', isReg);
-      if (chkRegisterForm) chkRegisterForm.classList.toggle('is-hidden', !isReg);
-      if (chkAuthFeedback) {
-        chkAuthFeedback.className = 'auth-alert is-hidden';
-        chkAuthFeedback.textContent = '';
+    function openCheckoutAuthModal(mode) {
+      window.__postAuthRedirectUrl = window.location.href;
+      if (typeof openAuthModal === 'function') {
+        openAuthModal(mode || 'login');
       }
     }
 
@@ -2859,7 +2851,7 @@
         chkStepper1.classList.toggle('is-done', !!user);
         chkStepper1.classList.toggle('is-active', !user);
         const s1Note = chkStepper1.querySelector('small');
-        if (s1Note) s1Note.textContent = user ? 'Sesión activa' : 'Ingresa o regístrate';
+        if (s1Note) s1Note.textContent = user ? 'Sesión activa' : 'Inicia sesión';
       }
       if (chkStepper2) {
         chkStepper2.classList.toggle('is-active', !!user);
@@ -2875,21 +2867,12 @@
         const lEl = document.getElementById('chkLastName');
         const eEl = document.getElementById('chkEmail');
         const pEl = document.getElementById('chkPhone');
-        const dtEl = document.getElementById('chkDocType');
-        const nEl = document.getElementById('chkDocNumber');
-        const dcEl = document.getElementById('chkDocComplement');
-        const cEl = document.getElementById('chkCompany');
 
         if (fEl && !fEl.value) fEl.value = user.first_name || parts[0] || '';
         if (lEl && !lEl.value) lEl.value = user.last_name || parts.slice(1).join(' ') || '';
         if (eEl && !eEl.value) eEl.value = user.email || '';
         if (pEl && !pEl.value && user.phone) pEl.value = user.phone;
-        if (dtEl && user.doc_type) dtEl.value = String(user.doc_type);
-        if (nEl && !nEl.value && user.nit) nEl.value = user.nit;
-        if (dcEl && !dcEl.value && user.doc_complement) dcEl.value = user.doc_complement;
-        if (cEl && !cEl.value) cEl.value = user.company || user.name || '';
 
-        // Refrescar cabecera de usuario sin perder progreso
         if (typeof updateHeaderAuthState === 'function') {
           updateHeaderAuthState(user);
         }
@@ -2999,75 +2982,15 @@
       });
     }
 
-    if (chkTabLoginBtn) chkTabLoginBtn.addEventListener('click', function () { setCheckoutAuthMode('login'); });
-    if (chkTabRegisterBtn) chkTabRegisterBtn.addEventListener('click', function () { setCheckoutAuthMode('register'); });
-
-    async function handleCheckoutAuth(formEl, url) {
-      if (!formEl) return;
-      const fd = new FormData(formEl);
-      const payload = {};
-      fd.forEach(function (val, key) { payload[key] = val; });
-
-      if (chkAuthFeedback) {
-        chkAuthFeedback.className = 'auth-alert is-hidden';
-        chkAuthFeedback.textContent = '';
-      }
-
-      try {
-        const res = await postJson(url, payload);
-        if (!res.ok || !res.data.ok) {
-          let errMsg = res.data.message || 'Verifica tus datos.';
-          if (res.data.errors) {
-            const first = Object.values(res.data.errors)[0];
-            if (Array.isArray(first) && first[0]) errMsg = first[0];
-          }
-          if (chkAuthFeedback) {
-            chkAuthFeedback.textContent = errMsg;
-            chkAuthFeedback.className = 'auth-alert is-error';
-          }
-          return;
-        }
-        updateCsrfMeta(res.data.csrf_token);
-        if (res.data.must_change_password) {
-          window.__postAuthRedirectUrl = window.location.href;
-          if (typeof openAuthModal === 'function') {
-            openAuthModal('force');
-            if (authFeedback) {
-              authFeedback.textContent = res.data.message || 'Por seguridad debes cambiar tu contraseña provisional antes de continuar.';
-              authFeedback.className = 'auth-alert is-error';
-            }
-          }
-          return;
-        }
-        applyCheckoutUserState(res.data.user);
-      } catch (e) {
-        if (chkAuthFeedback) {
-          chkAuthFeedback.textContent = 'Error de conexión. Intenta nuevamente.';
-          chkAuthFeedback.className = 'auth-alert is-error';
-        }
-      }
-    }
-
-    const chkOpenForgotPassBtn = document.getElementById('chkOpenForgotPassBtn');
-    if (chkOpenForgotPassBtn) {
-      chkOpenForgotPassBtn.addEventListener('click', function () {
-        if (typeof openAuthModal === 'function') {
-          openAuthModal('forgot');
-        }
+    if (chkOpenLoginModalBtn) {
+      chkOpenLoginModalBtn.addEventListener('click', function () {
+        openCheckoutAuthModal('login');
       });
     }
 
-    if (chkLoginForm) {
-      chkLoginForm.addEventListener('submit', function (e) {
-        e.preventDefault();
-        handleCheckoutAuth(chkLoginForm, checkoutWorkspace.dataset.loginUrl || '/api/auth/login');
-      });
-    }
-
-    if (chkRegisterForm) {
-      chkRegisterForm.addEventListener('submit', function (e) {
-        e.preventDefault();
-        handleCheckoutAuth(chkRegisterForm, checkoutWorkspace.dataset.signupUrl || '/api/auth/register');
+    if (chkOpenRegisterModalBtn) {
+      chkOpenRegisterModalBtn.addEventListener('click', function () {
+        openCheckoutAuthModal('register');
       });
     }
 
@@ -3076,7 +2999,14 @@
         const res = await postJson(document.body.dataset.logoutUrl || '/api/auth/logout', {});
         updateCsrfMeta(res.data && res.data.csrf_token);
         applyCheckoutUserState(null);
+        openCheckoutAuthModal('login');
       });
+    }
+
+    if (checkoutWorkspace.dataset.authenticated !== '1' && getCart().length > 0) {
+      setTimeout(function () {
+        openCheckoutAuthModal('login');
+      }, 150);
     }
 
     if (chkCouponForm) {
@@ -3156,10 +3086,10 @@
 
         if (checkoutWorkspace.dataset.authenticated !== '1') {
           if (chkPayFeedback) {
-            chkPayFeedback.textContent = 'Primero inicia sesión o crea tu cuenta en el Paso 1.';
+            chkPayFeedback.textContent = 'Inicia sesión o crea tu cuenta en el modal para completar el pago.';
             chkPayFeedback.className = 'auth-alert is-error';
           }
-          document.getElementById('chkAccountCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          openCheckoutAuthModal('login');
           return;
         }
 
@@ -3171,10 +3101,6 @@
           apellido_cliente: (document.getElementById('chkLastName')?.value || '').trim(),
           email_cliente: (document.getElementById('chkEmail')?.value || '').trim(),
           telefono: (document.getElementById('chkPhone')?.value || '').trim(),
-          codigo_tipo_documento: document.getElementById('chkDocType')?.value || '1',
-          numero_documento: (document.getElementById('chkDocNumber')?.value || '').trim(),
-          complemento_documento: (document.getElementById('chkDocComplement')?.value || '').trim(),
-          razon_social: (document.getElementById('chkCompany')?.value || '').trim(),
           coupon_code: (getCoupon() || {}).code || '',
           moneda_seleccionada: activeCurr,
           metodo_pago_preferido: chkSelectedPayMethod,
@@ -3224,15 +3150,16 @@
           const isCardMode = (data.payment_method_choice === 'tarjeta' || chkSelectedPayMethod === 'tarjeta');
 
           if (isCardMode && data.url_pasarela_pagos) {
+            if (chkPaymentGrid) chkPaymentGrid.classList.add('is-card-mode');
             if (chkQrImageWrap) chkQrImageWrap.classList.add('is-hidden');
             if (chkDownloadQrBtn) chkDownloadQrBtn.classList.add('is-hidden');
             if (chkCardGatewayWrap) chkCardGatewayWrap.classList.remove('is-hidden');
             if (chkCardChargeBadge) chkCardChargeBadge.textContent = chargeTxt;
             if (chkCardPasarelaIframe) chkCardPasarelaIframe.src = data.url_pasarela_pagos;
-            if (chkCardExternalLink) chkCardExternalLink.href = data.url_pasarela_pagos;
             if (chkLibelulaPayLink) chkLibelulaPayLink.classList.add('is-hidden');
-            if (chkQrStatusText) chkQrStatusText.textContent = 'Pasarela de tarjeta lista. Ingresa los datos de tu tarjeta aquí o ábrela en otra pestaña.';
+            if (chkQrStatusText) chkQrStatusText.textContent = 'Pasarela de tarjeta lista. Ingresa los datos de tu tarjeta directamente aquí para completar el pago.';
           } else {
+            if (chkPaymentGrid) chkPaymentGrid.classList.remove('is-card-mode');
             if (chkCardGatewayWrap) chkCardGatewayWrap.classList.add('is-hidden');
             if (chkCardPasarelaIframe) chkCardPasarelaIframe.src = '';
 

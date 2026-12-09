@@ -49,7 +49,7 @@ class CheckoutController extends Controller
             return response()->json([
                 'ok' => false,
                 'require_auth' => true,
-                'message' => 'Inicia sesión o crea tu cuenta en el Paso 1 para generar tu QR de pago.',
+                'message' => 'Inicia sesión o crea tu cuenta en el Paso 1 para realizar el pago.',
             ], 401);
         }
 
@@ -58,10 +58,10 @@ class CheckoutController extends Controller
             'apellido_cliente' => ['required', 'string', 'min:2', 'max:100'],
             'email_cliente' => ['required', 'email', 'max:190'],
             'telefono' => ['nullable', 'string', 'max:40'],
-            'codigo_tipo_documento' => ['required', 'string', 'in:1,2,3,4,5,CI,CIX,PAS,OD,NIT'],
-            'numero_documento' => ['required', 'string', 'min:4', 'max:40'],
+            'codigo_tipo_documento' => ['nullable', 'string', 'in:1,2,3,4,5,CI,CIX,PAS,OD,NIT'],
+            'numero_documento' => ['nullable', 'string', 'max:40'],
             'complemento_documento' => ['nullable', 'string', 'max:15'],
-            'razon_social' => ['required', 'string', 'min:2', 'max:140'],
+            'razon_social' => ['nullable', 'string', 'max:140'],
             'coupon_code' => ['nullable', 'string', 'max:40'],
             'moneda_seleccionada' => ['nullable', 'string', 'in:BOB,USD'],
             'metodo_pago_preferido' => ['nullable', 'string', 'in:qr,tarjeta'],
@@ -71,8 +71,6 @@ class CheckoutController extends Controller
             'nombre_cliente.required' => 'Ingresa tu nombre.',
             'apellido_cliente.required' => 'Ingresa tu apellido.',
             'email_cliente.required' => 'Ingresa tu correo para comprobante y acceso.',
-            'numero_documento.required' => 'Ingresa tu número de CI o NIT para el cobro.',
-            'razon_social.required' => 'Ingresa el nombre o razón social para el comprobante.',
             'items.required' => 'Tu carrito está vacío.',
         ]);
 
@@ -165,15 +163,20 @@ class CheckoutController extends Controller
         // Actualizar datos útiles en el perfil del comprador (sincronizado con Mi Perfil)
         $firstName = trim($validated['nombre_cliente']);
         $lastName = trim($validated['apellido_cliente']);
+        $docType = trim((string) ($validated['codigo_tipo_documento'] ?? '')) ?: ($user->doc_type ?: '1');
+        $docNumber = trim((string) ($validated['numero_documento'] ?? '')) ?: ($user->nit ?: '0');
+        $docComplement = trim((string) ($validated['complemento_documento'] ?? '')) ?: (string) ($user->doc_complement ?? '');
+        $razonSocial = trim((string) ($validated['razon_social'] ?? '')) ?: ($user->company ?: trim($firstName . ' ' . $lastName));
+
         $user->update(array_filter([
             'first_name' => $firstName,
             'last_name' => $lastName,
             'name' => trim($firstName . ' ' . $lastName),
             'phone' => trim((string) ($validated['telefono'] ?? '')) ?: null,
-            'doc_type' => (string) $validated['codigo_tipo_documento'],
-            'nit' => trim((string) $validated['numero_documento']),
-            'doc_complement' => trim((string) ($validated['complemento_documento'] ?? '')) ?: null,
-            'company' => trim((string) $validated['razon_social']),
+            'doc_type' => $docType,
+            'nit' => $docNumber !== '0' ? $docNumber : null,
+            'doc_complement' => $docComplement ?: null,
+            'company' => $razonSocial ?: null,
         ], fn($v) => $v !== null));
 
         $identificador = 'RP-' . date('YmdHis') . '-' . strtoupper(Str::random(6));
@@ -184,10 +187,10 @@ class CheckoutController extends Controller
             'invoice_number' => $invoiceNumber,
             'authorization_code' => 'LIB-PEND',
             'libelula_identificador' => $identificador,
-            'billing_name' => trim($validated['nombre_cliente'] . ' ' . $validated['apellido_cliente']),
+            'billing_name' => trim($firstName . ' ' . $lastName),
             'billing_email' => $validated['email_cliente'],
-            'billing_nit' => $validated['numero_documento'],
-            'billing_company' => $validated['razon_social'],
+            'billing_nit' => $docNumber,
+            'billing_company' => $razonSocial,
             'payment_method' => $payMethodChoice === 'tarjeta'
                 ? "Libélula · Tarjeta ({$selectedCurr})"
                 : "Libélula · QR Simple ({$selectedCurr})",
@@ -207,13 +210,13 @@ class CheckoutController extends Controller
             'email_cliente' => $validated['email_cliente'],
             'identificador_deuda' => $identificador,
             'descripcion' => 'Compra Recursos Pachabol (' . count($orderItems) . ' pack' . (count($orderItems) > 1 ? 's' : '') . ')',
-            'nombre_cliente' => $validated['nombre_cliente'],
-            'apellido_cliente' => $validated['apellido_cliente'],
+            'nombre_cliente' => $firstName,
+            'apellido_cliente' => $lastName,
             'codigo_cliente' => 'USR-' . $user->id,
-            'codigo_tipo_documento' => $validated['codigo_tipo_documento'],
-            'numero_documento' => $validated['numero_documento'],
-            'complemento_documento' => $validated['complemento_documento'] ?? '',
-            'razon_social' => $validated['razon_social'],
+            'codigo_tipo_documento' => $docType,
+            'numero_documento' => $docNumber,
+            'complemento_documento' => $docComplement,
+            'razon_social' => $razonSocial,
             'descuento_global' => $chargeDiscount,
             'lineas_detalle_deuda' => $lineasDeuda,
             'lineas_metadatos' => [

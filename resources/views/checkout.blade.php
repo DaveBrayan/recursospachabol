@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Finalizar Compra y Generar QR | Recursos Pachabol')
+@section('title', 'Finalizar Compra y Realizar Pago | Recursos Pachabol')
 @section('body_class', 'page-checkout')
 
 @section('content')
@@ -9,7 +9,6 @@
   $parts = preg_split('/\s+/', $fullName, 2) ?: [];
   $defaultFirst = $user?->first_name ?: ($parts[0] ?? '');
   $defaultLast = $user?->last_name ?: ($parts[1] ?? '');
-  $defaultDocType = (string) ($user?->doc_type ?: '1');
 @endphp
 
 <!-- MISMO ENCABEZADO QUE TIENDA / MI PERFIL -->
@@ -20,13 +19,13 @@
   </div>
 
   <div class="store-hero-inner">
-    <x-breadcrumb current="Finalizar Compra y QR" class="breadcrumb--store" />
+    <x-breadcrumb current="Finalizar Compra y Pago" class="breadcrumb--store" />
 
     <div class="store-hero-top store-hero-top--checkout">
       <div class="store-hero-copy">
-        <span class="tag"><i data-lucide="qr-code" aria-hidden="true"></i> Pago Seguro · Libélula Bolivia</span>
-        <h1>Finalizar Compra y Pagar con QR</h1>
-        <p>Inicia sesión, confirma tus datos y genera tu código QR al instante para descargar tus recursos en <strong>Mi Perfil</strong>.</p>
+        <span class="tag"><i data-lucide="shield-check" aria-hidden="true"></i> Pago Seguro · Libélula Bolivia</span>
+        <h1>Finalizar Compra y Realizar Pago</h1>
+        <p>Inicia sesión, confirma tus datos y realiza tu pago por QR o tarjeta al instante para descargar tus recursos en <strong>Mi Perfil</strong>.</p>
       </div>
 
       <div class="checkout-stepper" aria-label="Pasos de compra">
@@ -34,20 +33,20 @@
           <span class="checkout-stepper-dot">1</span>
           <div>
             <strong>Cuenta</strong>
-            <small>{{ $user ? 'Sesión activa' : 'Ingresa o regístrate' }}</small>
+            <small>{{ $user ? 'Sesión activa' : 'Inicia sesión' }}</small>
           </div>
         </div>
         <div class="checkout-stepper-item {{ $user ? 'is-active' : '' }}" id="chkStepper2">
           <span class="checkout-stepper-dot">2</span>
           <div>
-            <strong>Comprobante</strong>
-            <small>CI / NIT y correo</small>
+            <strong>Datos</strong>
+            <small>Nombre y correo</small>
           </div>
         </div>
         <div class="checkout-stepper-item" id="chkStepper3">
           <span class="checkout-stepper-dot">3</span>
           <div>
-            <strong>Pago QR</strong>
+            <strong>Pago</strong>
             <small>Descarga inmediata</small>
           </div>
         </div>
@@ -114,94 +113,19 @@
         </div>
 
         <div id="chkGuestAuthBox" class="{{ $user ? 'is-hidden' : '' }}">
-          <div class="checkout-auth-tabs" role="tablist">
-            <button type="button" class="checkout-auth-tab is-active" id="chkTabLoginBtn" data-chk-auth="login">
-              Iniciar Sesión
-            </button>
-            <button type="button" class="checkout-auth-tab" id="chkTabRegisterBtn" data-chk-auth="register">
-              Crear Cuenta Nueva
-            </button>
-          </div>
-
-          <div class="auth-alert is-hidden" id="chkAuthFeedback" role="alert"></div>
-
-          <form id="chkLoginForm" class="checkout-auth-form">
-            <div class="checkout-form-grid">
-              <div class="form-field">
-                <label for="chkLoginEmail">Usuario o correo electrónico *</label>
-                <input type="text" id="chkLoginEmail" name="email" placeholder="usuario o nombre@correo.com" required autocomplete="username">
-              </div>
-              <div class="form-field">
-                <label for="chkLoginPassword">Contraseña *</label>
-                <div class="input-icon-wrap">
-                  <i data-lucide="lock" aria-hidden="true"></i>
-                  <input type="password" id="chkLoginPassword" name="password" placeholder="••••••••" required autocomplete="current-password">
-                  <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="chkLoginPassword" aria-label="Mostrar u ocultar contraseña">
-                    <i data-lucide="eye" aria-hidden="true"></i>
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
-              <button type="submit" class="btn btn-primary btn-md" id="chkLoginSubmitBtn">
+          <div class="checkout-guest-modal-prompt">
+            <p>Para continuar con tu compra y guardar tus descargas en <strong>Mi Perfil</strong>, accede o crea tu cuenta Pachabol desde la ventana de acceso.</p>
+            <div class="checkout-guest-modal-actions">
+              <button type="button" class="btn btn-primary btn-md" id="chkOpenLoginModalBtn">
                 <i data-lucide="log-in" aria-hidden="true"></i>
-                <span>Iniciar Sesión y Continuar</span>
+                <span>Iniciar Sesión</span>
               </button>
-              <button type="button" class="auth-switch-link" id="chkOpenForgotPassBtn" style="font-size:12.5px;">
-                ¿Olvidaste tu contraseña?
+              <button type="button" class="btn btn-outline btn-md" id="chkOpenRegisterModalBtn">
+                <i data-lucide="user-plus" aria-hidden="true"></i>
+                <span>Crear Cuenta Nueva</span>
               </button>
             </div>
-          </form>
-
-          <form id="chkRegisterForm" class="checkout-auth-form is-hidden">
-            <div class="checkout-form-grid">
-              <div class="form-field">
-                <label for="chkRegUsername">Usuario *</label>
-                <input type="text"
-                       id="chkRegUsername"
-                       name="username"
-                       placeholder="Ej. laura.rojas"
-                       required
-                       pattern="[A-Za-z0-9._-]+"
-                       onkeydown="if(event.key===' '||event.code==='Space'||event.keyCode===32){event.preventDefault();return false;}"
-                       oninput="this.value=this.value.replace(/[^a-zA-Z0-9._-]/g,'');">
-                <small class="field-availability is-hidden" id="chkRegUsernameStatus"></small>
-              </div>
-              <div class="form-field">
-                <label for="chkRegName">Nombre completo *</label>
-                <input type="text" id="chkRegName" name="name" placeholder="Ej. Ing. Laura Rojas" required>
-              </div>
-              <div class="form-field">
-                <label for="chkRegEmail">Correo electrónico *</label>
-                <input type="email" id="chkRegEmail" name="email" placeholder="nombre@correo.com" required>
-                <small class="field-availability is-hidden" id="chkRegEmailStatus"></small>
-              </div>
-              <div class="form-field">
-                <label for="chkRegPassword">Contraseña (mín. 6 caracteres) *</label>
-                <div class="input-icon-wrap">
-                  <i data-lucide="lock" aria-hidden="true"></i>
-                  <input type="password" id="chkRegPassword" name="password" placeholder="Mínimo 6 caracteres" required>
-                  <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="chkRegPassword" aria-label="Mostrar u ocultar contraseña">
-                    <i data-lucide="eye" aria-hidden="true"></i>
-                  </button>
-                </div>
-              </div>
-              <div class="form-field">
-                <label for="chkRegPasswordConfirm">Confirmar contraseña *</label>
-                <div class="input-icon-wrap">
-                  <i data-lucide="shield-check" aria-hidden="true"></i>
-                  <input type="password" id="chkRegPasswordConfirm" name="password_confirmation" placeholder="Repite tu contraseña" required>
-                  <button type="button" class="toggle-pass-btn js-toggle-pass" data-target="chkRegPasswordConfirm" aria-label="Mostrar u ocultar confirmación de contraseña">
-                    <i data-lucide="eye" aria-hidden="true"></i>
-                  </button>
-                </div>
-              </div>
-            </div>
-            <button type="submit" class="btn btn-primary btn-md" id="chkRegisterSubmitBtn">
-              <i data-lucide="user-plus" aria-hidden="true"></i>
-              <span>Crear Cuenta y Continuar</span>
-            </button>
-          </form>
+          </div>
         </div>
       </article>
 
@@ -210,8 +134,8 @@
         <div class="checkout-step-head">
           <span class="checkout-step-num">2</span>
           <div>
-            <h2>Datos para Pago y Comprobante</h2>
-            <small>Necesarios para generar el código QR Simple y enviarte tu acceso</small>
+            <h2>Datos para Pago y Notificación</h2>
+            <small>Necesarios para procesar tu orden y enviarte el acceso a tus recursos</small>
           </div>
         </div>
 
@@ -234,32 +158,6 @@
               <label for="chkPhone">Teléfono / WhatsApp</label>
               <input type="text" id="chkPhone" value="{{ $user->phone ?? '' }}" placeholder="+591 7XXXXXXX">
             </div>
-          </div>
-
-          <div class="checkout-form-grid checkout-form-grid-3">
-            <div class="form-field">
-              <label for="chkDocType">Documento *</label>
-              <select id="chkDocType">
-                <option value="1" {{ $defaultDocType === '1' ? 'selected' : '' }}>CI — Cédula de Identidad</option>
-                <option value="5" {{ $defaultDocType === '5' ? 'selected' : '' }}>NIT — Tributario</option>
-                <option value="2" {{ $defaultDocType === '2' ? 'selected' : '' }}>CIX — Extranjero</option>
-                <option value="3" {{ $defaultDocType === '3' ? 'selected' : '' }}>PAS — Pasaporte</option>
-                <option value="4" {{ $defaultDocType === '4' ? 'selected' : '' }}>OD — Otro</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label for="chkDocNumber">Número de CI / NIT *</label>
-              <input type="text" id="chkDocNumber" value="{{ $user->nit ?? '' }}" placeholder="Ej. 4829103018" required>
-            </div>
-            <div class="form-field">
-              <label for="chkDocComplement">Complemento CI</label>
-              <input type="text" id="chkDocComplement" value="{{ $user->doc_complement ?? '' }}" placeholder="Opcional (Ej. LP)">
-            </div>
-          </div>
-
-          <div class="form-field">
-            <label for="chkCompany">Razón Social / Nombre Completo *</label>
-            <input type="text" id="chkCompany" value="{{ $user?->company ?: ($user?->name ?? '') }}" placeholder="Ej. Consultora / Tu Nombre" required>
           </div>
         </form>
       </article>
@@ -300,7 +198,7 @@
 
         <div class="checkout-usd-note is-hidden" id="chkUsdCardNotice" role="status">
           <i data-lucide="globe" aria-hidden="true"></i>
-          <span>Moneda activa en <strong>Dólares (USD)</strong>: el cobro se procesará mediante <strong>Pago con Tarjeta</strong> al tipo de cambio configurado (<strong>Bs. {{ number_format((float) ($currencyCfg['usd_exchange_rate'] ?? 6.96), 2) }}</strong>).</span>
+          <span>Moneda activa en <strong>Dólares (USD)</strong>: el cobro se procesará mediante <strong>Pago con Tarjeta</strong>.</span>
         </div>
 
         <div class="auth-alert is-hidden" id="chkPayFeedback" role="alert"></div>
@@ -318,7 +216,7 @@
             <span class="checkout-poll-chip">Auto-verificación 6s</span>
           </div>
 
-          <div class="checkout-qr-grid">
+          <div class="checkout-qr-grid" id="chkPaymentGrid">
             <!-- VISOR 1: QR SIMPLE -->
             <div class="checkout-qr-frame is-hidden" id="chkQrImageWrap">
               <div class="checkout-qr-paper">
@@ -332,12 +230,12 @@
               </a>
             </div>
 
-            <!-- VISOR 2: TARJETA (EN LUGAR DEL QR) -->
+            <!-- VISOR 2: TARJETA DIRECTA EN EL CHECKOUT (SIN PESTAÑA EXTERNA) -->
             <div class="checkout-card-frame is-hidden" id="chkCardGatewayWrap">
               <div class="checkout-card-frame-head">
                 <div>
                   <strong><i data-lucide="credit-card" aria-hidden="true"></i> Pago con Tarjeta (Visa / Mastercard)</strong>
-                  <small>Completa tu pago de forma segura en la pasarela</small>
+                  <small>Ingresa los datos de tu tarjeta directamente aquí para completar tu compra</small>
                 </div>
                 <span class="checkout-card-charge-pill" id="chkCardChargeBadge">$us 0.00</span>
               </div>
@@ -348,10 +246,6 @@
                         src=""
                         loading="lazy"></iframe>
               </div>
-              <a href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm btn-block" id="chkCardExternalLink">
-                <i data-lucide="external-link" aria-hidden="true"></i>
-                <span>Abrir pasarela de tarjeta en pestaña nueva</span>
-              </a>
             </div>
 
             <!-- DETALLES DE ORDEN Y BOTONES -->

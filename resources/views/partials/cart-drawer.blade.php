@@ -68,8 +68,8 @@
     </div>
 
     <div class="cart-drawer-actions">
-      <x-button variant="primary" size="md" class="btn-block" id="cartCheckoutBtn" icon="qr-code" iconRight="arrow-right">
-        Ir a Pagar · Generar QR
+      <x-button variant="primary" size="md" class="btn-block" id="cartCheckoutBtn" icon="credit-card" iconRight="arrow-right">
+        Realizar Pago
       </x-button>
       <button type="button" class="btn btn-outline btn-md btn-block" id="cartWhatsappBtn">
         <i data-lucide="message-circle" aria-hidden="true"></i>
