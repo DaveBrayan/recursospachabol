@@ -348,13 +348,21 @@
 
   // 4. GLOBAL CURRENCY CONVERSION (sincronizada con PachaDash)
   const CURRENCY_KEY = 'pachabol_currency';
+  const DEFAULT_SEEN_KEY = 'pachabol_default_currency_seen';
   const BODY_DS = document.body ? document.body.dataset : {};
-  const USD_RATE = Math.max(0.1, Number(BODY_DS.usdRate || 6.96) || 6.96);
+  const USD_RATE = Math.max(0.1, Number(String(BODY_DS.usdRate || '6.96').replace(',', '.')) || 6.96);
   const BOB_ENABLED = BODY_DS.bobEnabled !== '0';
   const USD_ENABLED = BODY_DS.usdEnabled !== '0';
   const DEFAULT_CURRENCY = (BODY_DS.defaultCurrency === 'USD' && USD_ENABLED)
     ? 'USD'
     : (BOB_ENABLED ? 'BOB' : 'USD');
+  try {
+    const prevDefault = localStorage.getItem(DEFAULT_SEEN_KEY);
+    if (prevDefault !== DEFAULT_CURRENCY) {
+      localStorage.setItem(DEFAULT_SEEN_KEY, DEFAULT_CURRENCY);
+      localStorage.setItem(CURRENCY_KEY, DEFAULT_CURRENCY);
+    }
+  } catch (e) {}
   const currencyToggles = document.querySelectorAll('.js-currency-toggle');
   const currencyLabels = document.querySelectorAll('.js-currency-label');
 
@@ -379,6 +387,7 @@
     currencyToggles.forEach(function (btn) {
       btn.dataset.currency = curr;
       btn.classList.toggle('is-hidden', !canToggle);
+      btn.title = 'Cambiar moneda · TC: Bs. ' + USD_RATE.toFixed(2) + ' / USD';
     });
     currencyLabels.forEach(function (lbl) { lbl.textContent = curr === 'USD' ? 'USD / BOB' : 'BOB / USD'; });
 

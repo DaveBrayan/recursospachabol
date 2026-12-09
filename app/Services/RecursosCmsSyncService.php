@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 class RecursosCmsSyncService
 {
     protected ?array $contentsCache = null;
+    protected ?array $currencyCache = null;
 
     public function canQueryPachadash(): bool
     {
@@ -211,6 +212,10 @@ class RecursosCmsSyncService
      */
     public function getCurrencySettings(): array
     {
+        if ($this->currencyCache !== null) {
+            return $this->currencyCache;
+        }
+
         $cfg = [
             'default_currency' => 'BOB',
             'bob_enabled' => true,
@@ -219,13 +224,12 @@ class RecursosCmsSyncService
         ];
 
         if (!$this->canQueryPachadash()) {
-            return $cfg;
+            return $this->currencyCache = $cfg;
         }
 
         try {
             $rows = DB::connection('pachadash_mysql')
                 ->table('system_settings')
-                ->where('group', 'general')
                 ->whereIn('key', ['default_currency', 'currency_bob_enabled', 'currency_usd_enabled', 'usd_exchange_rate'])
                 ->pluck('value', 'key')
                 ->toArray();
@@ -242,7 +246,7 @@ class RecursosCmsSyncService
                 } elseif ($def === 'BOB' && !$bob) {
                     $def = 'USD';
                 }
-                $rate = (float) ($rows['usd_exchange_rate'] ?? 6.96);
+                $rate = (float) str_replace(',', '.', (string) ($rows['usd_exchange_rate'] ?? 6.96));
 
                 $cfg = [
                     'default_currency' => in_array($def, ['BOB', 'USD'], true) ? $def : 'BOB',
@@ -255,6 +259,6 @@ class RecursosCmsSyncService
             // Fallback limpio
         }
 
-        return $cfg;
+        return $this->currencyCache = $cfg;
     }
 }
