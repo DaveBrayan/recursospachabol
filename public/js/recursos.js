@@ -346,14 +346,25 @@
     })();
   }
 
-  // 4. GLOBAL CURRENCY CONVERSION
+  // 4. GLOBAL CURRENCY CONVERSION (sincronizada con PachaDash)
   const CURRENCY_KEY = 'pachabol_currency';
-  const USD_RATE = 6.96;
+  const BODY_DS = document.body ? document.body.dataset : {};
+  const USD_RATE = Math.max(0.1, Number(BODY_DS.usdRate || 6.96) || 6.96);
+  const BOB_ENABLED = BODY_DS.bobEnabled !== '0';
+  const USD_ENABLED = BODY_DS.usdEnabled !== '0';
+  const DEFAULT_CURRENCY = (BODY_DS.defaultCurrency === 'USD' && USD_ENABLED)
+    ? 'USD'
+    : (BOB_ENABLED ? 'BOB' : 'USD');
   const currencyToggles = document.querySelectorAll('.js-currency-toggle');
   const currencyLabels = document.querySelectorAll('.js-currency-label');
 
   function getCurrency() {
-    try { return localStorage.getItem(CURRENCY_KEY) === 'USD' ? 'USD' : 'BOB'; } catch (e) { return 'BOB'; }
+    try {
+      const saved = localStorage.getItem(CURRENCY_KEY);
+      if (saved === 'USD' && USD_ENABLED) return 'USD';
+      if (saved === 'BOB' && BOB_ENABLED) return 'BOB';
+    } catch (e) {}
+    return DEFAULT_CURRENCY;
   }
 
   function formatMoney(bobAmount, currencyOverride) {
@@ -364,7 +375,11 @@
 
   function applyGlobalCurrency(scope) {
     const curr = getCurrency();
-    currencyToggles.forEach(function (btn) { btn.dataset.currency = curr; });
+    const canToggle = BOB_ENABLED && USD_ENABLED;
+    currencyToggles.forEach(function (btn) {
+      btn.dataset.currency = curr;
+      btn.classList.toggle('is-hidden', !canToggle);
+    });
     currencyLabels.forEach(function (lbl) { lbl.textContent = curr === 'USD' ? 'USD / BOB' : 'BOB / USD'; });
 
     (scope || document).querySelectorAll('.js-price-bob[data-bob]').forEach(function (el) {
@@ -376,6 +391,7 @@
 
   currencyToggles.forEach(function (btn) {
     btn.addEventListener('click', function () {
+      if (!(BOB_ENABLED && USD_ENABLED)) return;
       const next = getCurrency() === 'BOB' ? 'USD' : 'BOB';
       try { localStorage.setItem(CURRENCY_KEY, next); } catch (e) {}
       applyGlobalCurrency(document);
@@ -2778,6 +2794,17 @@
     const chkQrImage = document.getElementById('chkQrImage');
     const chkDownloadQrBtn = document.getElementById('chkDownloadQrBtn');
     const chkSummaryHeroTotal = document.getElementById('chkSummaryHeroTotal');
+    const chkHeroCurrencyTag = document.getElementById('chkHeroCurrencyTag');
+    const chkGrandCurrencyTag = document.getElementById('chkGrandCurrencyTag');
+    const chkMethodQrBtn = document.getElementById('chkMethodQrBtn');
+    const chkMethodCardBtn = document.getElementById('chkMethodCardBtn');
+    const chkUsdCardNotice = document.getElementById('chkUsdCardNotice');
+    const chkGeneratePayBtnLabel = document.getElementById('chkGeneratePayBtnLabel');
+    const chkCardGatewayWrap = document.getElementById('chkCardGatewayWrap');
+    const chkCardChargeBadge = document.getElementById('chkCardChargeBadge');
+    const chkCardPasarelaIframe = document.getElementById('chkCardPasarelaIframe');
+    const chkCardExternalLink = document.getElementById('chkCardExternalLink');
+    let chkSelectedPayMethod = getCurrency() === 'USD' ? 'tarjeta' : 'qr';
     const chkStepper1 = document.getElementById('chkStepper1');
     const chkStepper2 = document.getElementById('chkStepper2');
     const chkStepper3 = document.getElementById('chkStepper3');
@@ -2916,10 +2943,52 @@
       const formattedTotal = formatMoney(total, curr);
       if (chkTotalDisplay) chkTotalDisplay.textContent = formattedTotal;
       if (chkSummaryHeroTotal) chkSummaryHeroTotal.textContent = formattedTotal;
+      if (chkHeroCurrencyTag) chkHeroCurrencyTag.textContent = 'Total (' + curr + ')';
+      if (chkGrandCurrencyTag) chkGrandCurrencyTag.textContent = 'Total a Pagar (' + curr + ')';
       if (chkCouponInput && coupon && !chkCouponInput.value) chkCouponInput.value = coupon.code || '';
 
+      syncCheckoutPaymentMethodByCurrency(curr);
       refreshIcons();
     };
+
+    function syncCheckoutPaymentMethodByCurrency(currOverride) {
+      const curr = currOverride || getCurrency();
+      const isUsd = curr === 'USD';
+      if (isUsd) {
+        chkSelectedPayMethod = 'tarjeta';
+      }
+      if (chkMethodQrBtn) {
+        chkMethodQrBtn.disabled = isUsd;
+        chkMethodQrBtn.classList.toggle('is-active', !isUsd && chkSelectedPayMethod === 'qr');
+        chkMethodQrBtn.setAttribute('aria-pressed', (!isUsd && chkSelectedPayMethod === 'qr') ? 'true' : 'false');
+      }
+      if (chkMethodCardBtn) {
+        chkMethodCardBtn.classList.toggle('is-active', chkSelectedPayMethod === 'tarjeta');
+        chkMethodCardBtn.setAttribute('aria-pressed', chkSelectedPayMethod === 'tarjeta' ? 'true' : 'false');
+      }
+      if (chkUsdCardNotice) {
+        chkUsdCardNotice.classList.toggle('is-hidden', !isUsd);
+      }
+      if (chkGeneratePayBtnLabel) {
+        chkGeneratePayBtnLabel.textContent = chkSelectedPayMethod === 'tarjeta'
+          ? 'Pagar con Tarjeta (Visa / Mastercard)'
+          : 'Generar Código QR de Pago (Libélula)';
+      }
+    }
+
+    if (chkMethodQrBtn) {
+      chkMethodQrBtn.addEventListener('click', function () {
+        if (getCurrency() === 'USD') return;
+        chkSelectedPayMethod = 'qr';
+        syncCheckoutPaymentMethodByCurrency('BOB');
+      });
+    }
+    if (chkMethodCardBtn) {
+      chkMethodCardBtn.addEventListener('click', function () {
+        chkSelectedPayMethod = 'tarjeta';
+        syncCheckoutPaymentMethodByCurrency();
+      });
+    }
 
     if (chkTabLoginBtn) chkTabLoginBtn.addEventListener('click', function () { setCheckoutAuthMode('login'); });
     if (chkTabRegisterBtn) chkTabRegisterBtn.addEventListener('click', function () { setCheckoutAuthMode('register'); });
@@ -3085,6 +3154,9 @@
           return;
         }
 
+        const activeCurr = getCurrency();
+        if (activeCurr === 'USD') chkSelectedPayMethod = 'tarjeta';
+
         const payload = {
           nombre_cliente: (document.getElementById('chkFirstName')?.value || '').trim(),
           apellido_cliente: (document.getElementById('chkLastName')?.value || '').trim(),
@@ -3095,6 +3167,8 @@
           complemento_documento: (document.getElementById('chkDocComplement')?.value || '').trim(),
           razon_social: (document.getElementById('chkCompany')?.value || '').trim(),
           coupon_code: (getCoupon() || {}).code || '',
+          moneda_seleccionada: activeCurr,
+          metodo_pago_preferido: chkSelectedPayMethod,
           items: items.map(function (i) { return { slug: i.slug }; })
         };
 
@@ -3105,7 +3179,9 @@
 
         chkGeneratePayBtn.disabled = true;
         const origHtml = chkGeneratePayBtn.innerHTML;
-        chkGeneratePayBtn.innerHTML = '<span>Generando QR y orden en Libélula...</span>';
+        chkGeneratePayBtn.innerHTML = chkSelectedPayMethod === 'tarjeta'
+          ? '<span>Conectando pasarela de tarjeta Libélula...</span>'
+          : '<span>Generando QR y orden en Libélula...</span>';
 
         try {
           const res = await postJson(checkoutWorkspace.dataset.registerUrl || '/api/checkout/libelula/registrar', payload);
@@ -3130,26 +3206,46 @@
           if (chkPaymentResultBox) chkPaymentResultBox.classList.remove('is-hidden');
           if (chkOrderIdentificador) chkOrderIdentificador.textContent = data.identificador || '—';
           if (chkCodigoRecaudacion) chkCodigoRecaudacion.textContent = data.codigo_recaudacion || data.id_transaccion || 'Generado';
-          if (chkGeneratedTotal) chkGeneratedTotal.textContent = 'Bs. ' + Number(data.total_bob || 0).toFixed(2);
+          const isUsdResp = data.moneda === 'USD';
+          const chargeTxt = isUsdResp
+            ? ('$us ' + Number(data.total_charge || 0).toFixed(2) + ' USD')
+            : ('Bs. ' + Number(data.total_charge || data.total_bob || 0).toFixed(2));
+          if (chkGeneratedTotal) chkGeneratedTotal.textContent = chargeTxt;
 
-          if (data.qr_simple_url && chkQrImage && chkQrImageWrap) {
-            chkQrImage.src = data.qr_simple_url;
-            chkQrImageWrap.classList.remove('is-hidden');
-            if (chkDownloadQrBtn) {
-              chkDownloadQrBtn.href = data.qr_simple_url;
-              chkDownloadQrBtn.download = 'QR-Pachabol-' + (data.identificador || 'pago') + '.png';
-              chkDownloadQrBtn.classList.remove('is-hidden');
-            }
-            if (chkQrStatusText) chkQrStatusText.textContent = 'QR generado. Escanea o descarga la imagen para pagar.';
-          } else {
+          const isCardMode = (data.payment_method_choice === 'tarjeta' || chkSelectedPayMethod === 'tarjeta');
+
+          if (isCardMode && data.url_pasarela_pagos) {
             if (chkQrImageWrap) chkQrImageWrap.classList.add('is-hidden');
             if (chkDownloadQrBtn) chkDownloadQrBtn.classList.add('is-hidden');
-            if (chkQrStatusText) chkQrStatusText.textContent = 'Orden lista. Usa el botón de Pasarela Libélula para ver el QR o pagar.';
-          }
+            if (chkCardGatewayWrap) chkCardGatewayWrap.classList.remove('is-hidden');
+            if (chkCardChargeBadge) chkCardChargeBadge.textContent = chargeTxt;
+            if (chkCardPasarelaIframe) chkCardPasarelaIframe.src = data.url_pasarela_pagos;
+            if (chkCardExternalLink) chkCardExternalLink.href = data.url_pasarela_pagos;
+            if (chkLibelulaPayLink) chkLibelulaPayLink.classList.add('is-hidden');
+            if (chkQrStatusText) chkQrStatusText.textContent = 'Pasarela de tarjeta lista. Ingresa los datos de tu tarjeta aquí o ábrela en otra pestaña.';
+          } else {
+            if (chkCardGatewayWrap) chkCardGatewayWrap.classList.add('is-hidden');
+            if (chkCardPasarelaIframe) chkCardPasarelaIframe.src = '';
 
-          if (data.url_pasarela_pagos && chkLibelulaPayLink) {
-            chkLibelulaPayLink.href = data.url_pasarela_pagos;
-            chkLibelulaPayLink.classList.remove('is-hidden');
+            if (data.qr_simple_url && chkQrImage && chkQrImageWrap) {
+              chkQrImage.src = data.qr_simple_url;
+              chkQrImageWrap.classList.remove('is-hidden');
+              if (chkDownloadQrBtn) {
+                chkDownloadQrBtn.href = data.qr_simple_url;
+                chkDownloadQrBtn.download = 'QR-Pachabol-' + (data.identificador || 'pago') + '.png';
+                chkDownloadQrBtn.classList.remove('is-hidden');
+              }
+              if (chkQrStatusText) chkQrStatusText.textContent = 'QR generado. Escanea o descarga la imagen para pagar.';
+            } else {
+              if (chkQrImageWrap) chkQrImageWrap.classList.add('is-hidden');
+              if (chkDownloadQrBtn) chkDownloadQrBtn.classList.add('is-hidden');
+              if (chkQrStatusText) chkQrStatusText.textContent = 'Orden lista. Usa el botón de Pasarela Libélula para ver el QR o pagar.';
+            }
+
+            if (data.url_pasarela_pagos && chkLibelulaPayLink) {
+              chkLibelulaPayLink.href = data.url_pasarela_pagos;
+              chkLibelulaPayLink.classList.remove('is-hidden');
+            }
           }
 
           if (chkStepper2) {

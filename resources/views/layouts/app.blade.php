@@ -19,7 +19,11 @@
       data-home-url="{{ route('home') }}"
       data-coupon-url="{{ route('api.cupon.validar') }}"
       data-logout-url="{{ route('api.auth.logout') }}"
-      data-checkout-url="{{ route('checkout') }}">
+      data-checkout-url="{{ route('checkout') }}"
+      data-default-currency="{{ $currencyCfg['default_currency'] ?? 'BOB' }}"
+      data-usd-rate="{{ number_format((float) ($currencyCfg['usd_exchange_rate'] ?? 6.96), 2, '.', '') }}"
+      data-bob-enabled="{{ ($currencyCfg['bob_enabled'] ?? true) ? '1' : '0' }}"
+      data-usd-enabled="{{ ($currencyCfg['usd_enabled'] ?? true) ? '1' : '0' }}">
   <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
 
   @include('partials.navbar')

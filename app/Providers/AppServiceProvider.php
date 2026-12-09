@@ -22,8 +22,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         View::composer('*', function ($view) {
-            $cms = app(RecursosCmsSyncService::class)->getPageContents();
-            $view->with('cms', $cms);
+            $sync = app(RecursosCmsSyncService::class);
+            $view->with('cms', $sync->getPageContents());
+            $view->with('currencyCfg', $sync->getCurrencySettings());
         });
     }
 }

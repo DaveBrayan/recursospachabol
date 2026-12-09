@@ -31,8 +31,12 @@ class CheckoutLibelulaTest extends TestCase
         $checkout->assertSee('id="chkRegisterForm"', false);
         $checkout->assertSee('id="chkBillingForm"', false);
         $checkout->assertSee('id="chkGeneratePayBtn"', false);
+        $checkout->assertSee('id="chkMethodQrBtn"', false);
+        $checkout->assertSee('id="chkMethodCardBtn"', false);
         $checkout->assertSee('id="chkPaymentResultBox"', false);
         $checkout->assertSee('id="chkQrImageWrap"', false);
+        $checkout->assertSee('id="chkCardGatewayWrap"', false);
+        $checkout->assertSee('id="chkCardPasarelaIframe"', false);
         $checkout->assertSee('id="chkDownloadQrBtn"', false);
         $checkout->assertSee('id="chkLibelulaPayLink"', false);
         $checkout->assertDontSee('id="chkLibelulaIframe"', false);
@@ -206,5 +210,67 @@ class CheckoutLibelulaTest extends TestCase
                 'qr_simple_url' => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk',
                 'url_pasarela_pagos' => 'https://pagos.libelula.bo/?id=8c8f978e-5d35-48cc-ac7f-c276f87e3bc8',
             ]);
+    }
+
+    public function test_checkout_supports_usd_currency_conversion_and_card_payment_mode(): void
+    {
+        config(['services.libelula.appkey' => 'prod-appkey-test-1234']);
+
+        $user = User::create([
+            'name' => 'Ing. Carla Gómez',
+            'username' => 'cgomez',
+            'email' => 'carla@pachabol.com',
+            'password' => bcrypt('secret123'),
+            'city' => 'Cochabamba',
+        ]);
+
+        Http::fake([
+            'https://api.libelula.bo/rest/deuda/registrar' => Http::response([
+                'error' => 0,
+                'mensaje' => 'Deuda USD registrada.',
+                'id_transaccion' => 'txn-usd-001',
+                'codigo_recaudacion' => '756817702999',
+                'url_pasarela_pagos' => 'https://pagos.libelula.bo/?id=usd-card-999',
+            ], 200),
+        ]);
+
+        $res = $this->actingAs($user)->postJson('/api/checkout/libelula/registrar', [
+            'nombre_cliente' => 'Carla',
+            'apellido_cliente' => 'Gómez',
+            'email_cliente' => 'carla@pachabol.com',
+            'codigo_tipo_documento' => '1',
+            'numero_documento' => '4829103',
+            'razon_social' => 'Carla Gómez',
+            'items' => [
+                ['slug' => 'sistema-gerencial-360'],
+            ],
+            'moneda_seleccionada' => 'USD',
+            'metodo_pago_preferido' => 'tarjeta',
+        ]);
+
+        $res->assertStatus(200)
+            ->assertJson([
+                'ok' => true,
+                'codigo_recaudacion' => '756817702999',
+                'qr_simple_url' => '',
+                'url_pasarela_pagos' => 'https://pagos.libelula.bo/?id=usd-card-999',
+                'payment_method_choice' => 'tarjeta',
+                'moneda' => 'USD',
+                'exchange_rate' => 6.96,
+                'total_charge' => 7.04,
+            ]);
+
+        Http::assertSent(function ($request) {
+            if ($request->url() !== 'https://api.libelula.bo/rest/deuda/registrar') {
+                return false;
+            }
+            $data = $request->data();
+            return ($data['moneda'] ?? null) === 'USD'
+                && abs((float) ($data['lineas_detalle_deuda'][0]['costo_unitario'] ?? 0) - 7.04) < 0.01;
+        });
+
+        Http::assertNotSent(function ($request) {
+            return str_starts_with($request->url(), 'https://pagos.libelula.bo/');
+        });
     }
 }

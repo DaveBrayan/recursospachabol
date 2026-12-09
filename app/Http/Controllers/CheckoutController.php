@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Services\CatalogoRecursosService;
 use App\Services\LibelulaGatewayService;
+use App\Services\RecursosCmsSyncService;
 use App\Services\RecursosMailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,11 +30,12 @@ class CheckoutController extends Controller
     {
         $user = Auth::user();
         $gw = $this->libelula->getConfig();
+        $currencyCfg = app(RecursosCmsSyncService::class)->getCurrencySettings();
         $gatewayReady = $gw['appkey'] !== '';
-        $moneda = $gw['moneda'] ?? 'BOB';
+        $moneda = $currencyCfg['default_currency'] ?? ($gw['moneda'] ?? 'BOB');
         $emiteFactura = (bool) ($gw['emite_factura'] ?? false);
 
-        return view('checkout', compact('user', 'gatewayReady', 'moneda', 'emiteFactura'));
+        return view('checkout', compact('user', 'gatewayReady', 'moneda', 'emiteFactura', 'currencyCfg'));
     }
 
     /**
@@ -61,6 +63,8 @@ class CheckoutController extends Controller
             'complemento_documento' => ['nullable', 'string', 'max:15'],
             'razon_social' => ['required', 'string', 'min:2', 'max:140'],
             'coupon_code' => ['nullable', 'string', 'max:40'],
+            'moneda_seleccionada' => ['nullable', 'string', 'in:BOB,USD'],
+            'metodo_pago_preferido' => ['nullable', 'string', 'in:qr,tarjeta'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.slug' => ['required', 'string', 'max:180'],
         ], [
@@ -116,6 +120,33 @@ class CheckoutController extends Controller
         $discountBob = round($subtotal * ($couponPct / 100), 2);
         $totalBob = max(0, round($subtotal - $discountBob, 2));
 
+        $currencyCfg = app(RecursosCmsSyncService::class)->getCurrencySettings();
+        $exchangeRate = max(0.1, (float) ($currencyCfg['usd_exchange_rate'] ?? 6.96));
+        $selectedCurr = strtoupper(trim((string) ($validated['moneda_seleccionada'] ?? $currencyCfg['default_currency'] ?? 'BOB')));
+        if ($selectedCurr === 'USD' && empty($currencyCfg['usd_enabled'])) {
+            $selectedCurr = 'BOB';
+        } elseif ($selectedCurr === 'BOB' && empty($currencyCfg['bob_enabled'])) {
+            $selectedCurr = 'USD';
+        }
+
+        $payMethodChoice = strtolower(trim((string) ($validated['metodo_pago_preferido'] ?? ($selectedCurr === 'USD' ? 'tarjeta' : 'qr'))));
+        if ($selectedCurr === 'USD') {
+            $payMethodChoice = 'tarjeta';
+        }
+
+        $chargeDiscount = $discountBob;
+        $chargeTotal = $totalBob;
+        if ($selectedCurr === 'USD') {
+            $usdSum = 0.0;
+            foreach ($lineasDeuda as $i => $ln) {
+                $unitUsd = round(((float) $ln['costo_unitario']) / $exchangeRate, 2);
+                $lineasDeuda[$i]['costo_unitario'] = $unitUsd;
+                $usdSum += $unitUsd * (int) $ln['cantidad'];
+            }
+            $chargeDiscount = $couponPct > 0 ? round($usdSum * ($couponPct / 100), 2) : 0.0;
+            $chargeTotal = max(0, round($usdSum - $chargeDiscount, 2));
+        }
+
         $billingEmail = mb_strtolower(trim($validated['email_cliente']));
         $emailTakenByOther = \App\Models\User::whereRaw('LOWER(email) = ?', [$billingEmail])
             ->where('id', '!=', $user->id)
@@ -157,7 +188,9 @@ class CheckoutController extends Controller
             'billing_email' => $validated['email_cliente'],
             'billing_nit' => $validated['numero_documento'],
             'billing_company' => $validated['razon_social'],
-            'payment_method' => 'Libélula (QR / Pasarela)',
+            'payment_method' => $payMethodChoice === 'tarjeta'
+                ? "Libélula · Tarjeta ({$selectedCurr})"
+                : "Libélula · QR Simple ({$selectedCurr})",
             'status' => 'Pendiente',
             'coupon_code' => $couponCode,
             'discount_percent' => $couponPct,
@@ -168,8 +201,9 @@ class CheckoutController extends Controller
         ]);
         $order->items()->createMany($orderItems);
 
-        // Registrar deuda en Libélula (Manual v2.145)
+        // Registrar deuda en Libélula (Manual v2.145) en la moneda seleccionada
         $libelulaPayload = [
+            'moneda' => $selectedCurr,
             'email_cliente' => $validated['email_cliente'],
             'identificador_deuda' => $identificador,
             'descripcion' => 'Compra Recursos Pachabol (' . count($orderItems) . ' pack' . (count($orderItems) > 1 ? 's' : '') . ')',
@@ -180,11 +214,13 @@ class CheckoutController extends Controller
             'numero_documento' => $validated['numero_documento'],
             'complemento_documento' => $validated['complemento_documento'] ?? '',
             'razon_social' => $validated['razon_social'],
-            'descuento_global' => $discountBob,
+            'descuento_global' => $chargeDiscount,
             'lineas_detalle_deuda' => $lineasDeuda,
             'lineas_metadatos' => [
                 ['nombre' => 'Sistema', 'dato' => 'Recursos Pachabol'],
                 ['nombre' => 'Orden', 'dato' => $invoiceNumber],
+                ['nombre' => 'MonedaCobro', 'dato' => $selectedCurr],
+                ['nombre' => 'MetodoPago', 'dato' => $payMethodChoice === 'tarjeta' ? 'Tarjeta' : 'QR Simple'],
             ],
         ];
 
@@ -204,10 +240,10 @@ class CheckoutController extends Controller
 
         $txId = (string) ($data['id_transaccion'] ?? '');
         $payUrl = (string) ($data['url_pasarela_pagos'] ?? '');
-        $qrUrl = (string) ($data['qr_simple_url'] ?? '');
+        $qrUrl = $payMethodChoice === 'qr' ? (string) ($data['qr_simple_url'] ?? '') : '';
         $codRecaudacion = (string) ($data['codigo_recaudacion'] ?? '');
 
-        if ($qrUrl === '' && $payUrl !== '') {
+        if ($payMethodChoice === 'qr' && $qrUrl === '' && $payUrl !== '') {
             $qrUrl = (string) ($this->libelula->extraerQrDesdePasarela($payUrl) ?? '');
         }
 
@@ -225,6 +261,10 @@ class CheckoutController extends Controller
             'order_id' => $order->id,
             'identificador' => $identificador,
             'id_transaccion' => $txId,
+            'payment_method_choice' => $payMethodChoice,
+            'moneda' => $selectedCurr,
+            'exchange_rate' => $exchangeRate,
+            'total_charge' => $chargeTotal,
             'qr_simple_url' => $qrUrl,
             'url_pasarela_pagos' => $payUrl,
             'codigo_recaudacion' => $codRecaudacion,

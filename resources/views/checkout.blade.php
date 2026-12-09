@@ -264,13 +264,13 @@
         </form>
       </article>
 
-      <!-- PASO 3: GENERAR SOLO EL QR (+ DESCARGAR Y BOTÓN DE PASARELA) -->
+      <!-- PASO 3: PAGO LIBÉLULA (QR SIMPLE O TARJETA) -->
       <article class="card spotlight-card checkout-card checkout-card-pay" id="chkPayStepCard">
         <div class="checkout-step-head">
           <span class="checkout-step-num">3</span>
           <div>
-            <h2>Pago con QR Simple (Libélula)</h2>
-            <small>Escanea o descarga tu QR bancario directo, o usa tarjeta desde el botón opcional</small>
+            <h2 id="chkPayStepHeading">Método de Pago (Libélula o Tarjeta)</h2>
+            <small id="chkPayStepSub">Elige pago por QR Simple en Bolivianos o paga con Tarjeta Visa / Mastercard</small>
           </div>
         </div>
 
@@ -281,14 +281,36 @@
           </div>
         @endif
 
+        <div class="checkout-pay-methods" id="chkMethodSelector" role="radiogroup" aria-label="Elegir método de pago">
+          <button type="button" class="checkout-pay-method-btn is-active" id="chkMethodQrBtn" data-pay-method="qr" aria-pressed="true">
+            <span class="checkout-pm-icon"><i data-lucide="qr-code" aria-hidden="true"></i></span>
+            <span class="checkout-pm-text">
+              <strong>Pago Libélula (QR)</strong>
+              <small>QR Simple · En Bolivianos (Bs.)</small>
+            </span>
+          </button>
+          <button type="button" class="checkout-pay-method-btn" id="chkMethodCardBtn" data-pay-method="tarjeta" aria-pressed="false">
+            <span class="checkout-pm-icon"><i data-lucide="credit-card" aria-hidden="true"></i></span>
+            <span class="checkout-pm-text">
+              <strong>Pago con Tarjeta</strong>
+              <small>Visa / Mastercard · BOB o USD</small>
+            </span>
+          </button>
+        </div>
+
+        <div class="checkout-usd-note is-hidden" id="chkUsdCardNotice" role="status">
+          <i data-lucide="globe" aria-hidden="true"></i>
+          <span>Moneda activa en <strong>Dólares (USD)</strong>: el cobro se procesará mediante <strong>Pago con Tarjeta</strong> al tipo de cambio configurado (<strong>Bs. {{ number_format((float) ($currencyCfg['usd_exchange_rate'] ?? 6.96), 2) }}</strong>).</span>
+        </div>
+
         <div class="auth-alert is-hidden" id="chkPayFeedback" role="alert"></div>
 
         <button type="button" class="btn btn-primary btn-lg btn-block checkout-pay-cta" id="chkGeneratePayBtn">
           <i data-lucide="qr-code" aria-hidden="true"></i>
-          <span>Generar Código QR de Pago</span>
+          <span id="chkGeneratePayBtnLabel">Generar Código QR de Pago (Libélula)</span>
         </button>
 
-        <!-- RESULTADO: SOLO EL QR + DESCARGA + BOTÓN OPCIONAL PASARELA -->
+        <!-- RESULTADO: QR SIMPLE O PASARELA DE TARJETA (SEGÚN MÉTODO ELEGIDO) -->
         <div class="checkout-qr-stage is-hidden" id="chkPaymentResultBox">
           <div class="checkout-qr-status-bar" id="chkQrStatusBar">
             <span class="checkout-pulse-dot" aria-hidden="true"></span>
@@ -297,7 +319,7 @@
           </div>
 
           <div class="checkout-qr-grid">
-            <!-- VISOR EXCLUSIVO DEL QR + DESCARGA -->
+            <!-- VISOR 1: QR SIMPLE -->
             <div class="checkout-qr-frame is-hidden" id="chkQrImageWrap">
               <div class="checkout-qr-paper">
                 <img id="chkQrImage" src="" alt="Código QR Simple Libélula">
@@ -307,6 +329,28 @@
               <a href="#" download="QR-Pachabol.png" class="btn btn-primary btn-md btn-block checkout-qr-download-btn" id="chkDownloadQrBtn">
                 <i data-lucide="download" aria-hidden="true"></i>
                 <span>Descargar Imagen QR</span>
+              </a>
+            </div>
+
+            <!-- VISOR 2: TARJETA (EN LUGAR DEL QR) -->
+            <div class="checkout-card-frame is-hidden" id="chkCardGatewayWrap">
+              <div class="checkout-card-frame-head">
+                <div>
+                  <strong><i data-lucide="credit-card" aria-hidden="true"></i> Pago con Tarjeta (Visa / Mastercard)</strong>
+                  <small>Completa tu pago de forma segura en la pasarela</small>
+                </div>
+                <span class="checkout-card-charge-pill" id="chkCardChargeBadge">$us 0.00</span>
+              </div>
+              <div class="checkout-card-iframe-wrap">
+                <iframe id="chkCardPasarelaIframe"
+                        class="checkout-card-iframe"
+                        title="Pasarela Segura Libélula Tarjeta"
+                        src=""
+                        loading="lazy"></iframe>
+              </div>
+              <a href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm btn-block" id="chkCardExternalLink">
+                <i data-lucide="external-link" aria-hidden="true"></i>
+                <span>Abrir pasarela de tarjeta en pestaña nueva</span>
               </a>
             </div>
 
@@ -335,7 +379,7 @@
 
                 <a href="#" target="_blank" rel="noopener" class="btn btn-outline btn-md btn-block is-hidden" id="chkLibelulaPayLink">
                   <i data-lucide="credit-card" aria-hidden="true"></i>
-                  <span>Ir a Pasarela Libélula (Tarjeta / Tigo Money)</span>
+                  <span>Pagar en Pasarela Libélula (Alternativa)</span>
                 </a>
               </div>
             </div>
@@ -354,7 +398,7 @@
           </div>
           <h3>Tu Pedido Pachabol</h3>
           <div class="checkout-summary-total-badge">
-            <small>Total ({{ $moneda }})</small>
+            <small id="chkHeroCurrencyTag">Total ({{ $moneda }})</small>
             <strong id="chkSummaryHeroTotal">Bs. 0.00</strong>
           </div>
         </div>
@@ -378,7 +422,7 @@
               <strong id="chkDiscountAmount">- Bs. 0.00</strong>
             </div>
             <div class="checkout-total-row is-grand">
-              <span>Total a Pagar ({{ $moneda }})</span>
+              <span id="chkGrandCurrencyTag">Total a Pagar ({{ $moneda }})</span>
               <strong id="chkTotalDisplay">Bs. 0.00</strong>
             </div>
           </div>

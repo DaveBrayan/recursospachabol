@@ -205,4 +205,56 @@ class RecursosCmsSyncService
             return null;
         }
     }
+
+    /**
+     * Obtiene configuración global de moneda y tipo de cambio desde PachaDash (general).
+     */
+    public function getCurrencySettings(): array
+    {
+        $cfg = [
+            'default_currency' => 'BOB',
+            'bob_enabled' => true,
+            'usd_enabled' => true,
+            'usd_exchange_rate' => 6.96,
+        ];
+
+        if (!$this->canQueryPachadash()) {
+            return $cfg;
+        }
+
+        try {
+            $rows = DB::connection('pachadash_mysql')
+                ->table('system_settings')
+                ->where('group', 'general')
+                ->whereIn('key', ['default_currency', 'currency_bob_enabled', 'currency_usd_enabled', 'usd_exchange_rate'])
+                ->pluck('value', 'key')
+                ->toArray();
+
+            if (!empty($rows)) {
+                $def = strtoupper((string) ($rows['default_currency'] ?? 'BOB'));
+                $bob = ($rows['currency_bob_enabled'] ?? '1') === '1';
+                $usd = ($rows['currency_usd_enabled'] ?? '1') === '1';
+                if (!$bob && !$usd) {
+                    $bob = true;
+                }
+                if ($def === 'USD' && !$usd) {
+                    $def = 'BOB';
+                } elseif ($def === 'BOB' && !$bob) {
+                    $def = 'USD';
+                }
+                $rate = (float) ($rows['usd_exchange_rate'] ?? 6.96);
+
+                $cfg = [
+                    'default_currency' => in_array($def, ['BOB', 'USD'], true) ? $def : 'BOB',
+                    'bob_enabled' => $bob,
+                    'usd_enabled' => $usd,
+                    'usd_exchange_rate' => $rate >= 0.1 ? round($rate, 2) : 6.96,
+                ];
+            }
+        } catch (\Throwable) {
+            // Fallback limpio
+        }
+
+        return $cfg;
+    }
 }
