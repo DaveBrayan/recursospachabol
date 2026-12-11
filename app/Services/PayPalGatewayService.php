@@ -112,10 +112,48 @@ class PayPalGatewayService
 
         $json = $response->json();
         if (!$response->successful() || empty($json['access_token'])) {
+            $rawErr = (string) ($json['error_description'] ?? ($json['error'] ?? 'PayPal rechazó la autenticación OAuth2.'));
+            \Illuminate\Support\Facades\Log::warning('PayPal OAuth2 token failed', [
+                'environment' => $cfg['environment'],
+                'client_id_prefix' => substr($cfg['client_id'], 0, 10),
+                'has_secret' => $cfg['client_secret'] !== '',
+                'status' => $response->status(),
+                'response' => $json,
+            ]);
+
+            if ($response->status() === 401 || str_contains(strtolower($rawErr), 'authentication failed')) {
+                $altEnv = $cfg['environment'] === 'live' ? 'sandbox' : 'live';
+                $altUrl = $this->baseUrl($altEnv) . '/v1/oauth2/token';
+                try {
+                    $altResp = Http::timeout(10)
+                        ->withOptions(['verify' => $verifyOption])
+                        ->withBasicAuth($cfg['client_id'], $cfg['client_secret'])
+                        ->asForm()
+                        ->acceptJson()
+                        ->post($altUrl, ['grant_type' => 'client_credentials']);
+                    $altJson = $altResp->json();
+                    if ($altResp->successful() && !empty($altJson['access_token'])) {
+                        $curLabel = $cfg['environment'] === 'live' ? 'Live' : 'Sandbox';
+                        $altLabel = $altEnv === 'live' ? 'Live' : 'Sandbox';
+                        return [
+                            'ok' => false,
+                            'status_code' => 422,
+                            'message' => "Desajuste en PachaDash: las credenciales son de {$altLabel} pero Entorno PayPal está en {$curLabel}. Cámbialo a {$altLabel} y guarda ajustes.",
+                            'token' => null,
+                        ];
+                    }
+                } catch (\Throwable) {
+                    // Continuar con mensaje estándar
+                }
+
+                $curLabel = $cfg['environment'] === 'live' ? 'Live' : 'Sandbox';
+                $rawErr = "Client Authentication failed en modo {$curLabel}. Revisa en PachaDash → Ajustes → Pasarela de Pagos que el Client ID, Client Secret y Entorno ({$curLabel}) correspondan a la misma App REST de developer.paypal.com.";
+            }
+
             return [
                 'ok' => false,
                 'status_code' => $response->status(),
-                'message' => $json['error_description'] ?? ($json['error'] ?? 'PayPal rechazó la autenticación OAuth2.'),
+                'message' => $rawErr,
                 'token' => null,
             ];
         }
