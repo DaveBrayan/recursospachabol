@@ -298,12 +298,27 @@ class PayPalGatewayService
         }
 
         $ok = $response->successful();
+        $errMsg = 'Operación exitosa en PayPal.';
+        if (!$ok) {
+            $issue = strtoupper(trim((string) ($json['details'][0]['issue'] ?? $json['name'] ?? '')));
+            $desc = trim((string) ($json['details'][0]['description'] ?? $json['message'] ?? $json['error_description'] ?? 'Error al procesar con PayPal.'));
+            if ($issue === 'PAYEE_ACCOUNT_RESTRICTED' || str_contains(strtoupper($desc), 'PAYEE_ACCOUNT_RESTRICTED')) {
+                $errMsg = 'PayPal rechazó el cobro (PAYEE_ACCOUNT_RESTRICTED): la cuenta PayPal receptora no está habilitada para recibir pagos comerciales (en Bolivia las cuentas Live solo permiten enviar; usa una cuenta Business de país habilitado o modo Sandbox).';
+            } else {
+                $errMsg = $issue !== '' ? "[{$issue}] {$desc}" : $desc;
+            }
+            \Illuminate\Support\Facades\Log::warning('PayPal API error', [
+                'url' => $url,
+                'status' => $response->status(),
+                'issue' => $issue,
+                'response' => $json,
+            ]);
+        }
+
         return [
             'ok' => $ok,
             'status_code' => $response->status(),
-            'message' => $ok
-                ? 'Operación exitosa en PayPal.'
-                : (string) ($json['details'][0]['description'] ?? $json['message'] ?? 'Error al procesar con PayPal.'),
+            'message' => $errMsg,
             'data' => $json,
         ];
     }

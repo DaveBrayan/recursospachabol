@@ -2981,20 +2981,30 @@
         if (!window.paypal || typeof window.paypal.Buttons !== 'function' || paypalButtonsRendered) return;
         paypalButtonsRendered = true;
         if (chkPayPalLoadingNote) chkPayPalLoadingNote.classList.add('is-hidden');
+        let paypalHandledErr = '';
 
         window.paypal.Buttons({
           style: { layout: 'vertical', color: 'gold', shape: 'pill', label: 'paypal' },
           createOrder: async function () {
+            paypalHandledErr = '';
             const items = getCart();
-            if (!items.length) throw new Error('Tu carrito está vacío.');
+            if (!items.length) {
+              paypalHandledErr = 'Tu carrito está vacío.';
+              if (chkPayFeedback) {
+                chkPayFeedback.textContent = paypalHandledErr;
+                chkPayFeedback.className = 'auth-alert is-error';
+              }
+              throw new Error(paypalHandledErr);
+            }
 
             if (checkoutWorkspace.dataset.authenticated !== '1') {
+              paypalHandledErr = 'Inicia sesión o crea tu cuenta en el Paso 1 para pagar con PayPal.';
               if (chkPayFeedback) {
-                chkPayFeedback.textContent = 'Inicia sesión o crea tu cuenta en el Paso 1 para pagar con PayPal.';
+                chkPayFeedback.textContent = paypalHandledErr;
                 chkPayFeedback.className = 'auth-alert is-error';
               }
               openCheckoutAuthModal('login');
-              throw new Error('Autenticación requerida');
+              throw new Error(paypalHandledErr);
             }
 
             if (chkPayFeedback) {
@@ -3014,11 +3024,14 @@
             const res = await postJson(checkoutWorkspace.dataset.paypalCreateUrl || '/api/checkout/paypal/create-order', payload);
             const data = res.data || {};
             if (!res.ok || !data.ok || !data.paypal_order_id) {
-              let errMsg = data.message || 'No se pudo iniciar la orden de PayPal.';
-              if (data.errors) {
+              let errMsg = data.message || ('Error del servidor (HTTP ' + res.status + ').');
+              if (res.status === 419) {
+                errMsg = 'Tu sesión expiró (CSRF). Recarga la página e intenta nuevamente.';
+              } else if (data.errors) {
                 const first = Object.values(data.errors)[0];
                 if (Array.isArray(first) && first[0]) errMsg = first[0];
               }
+              paypalHandledErr = errMsg;
               if (chkPayFeedback) {
                 chkPayFeedback.textContent = errMsg;
                 chkPayFeedback.className = 'auth-alert is-error';
@@ -3031,6 +3044,7 @@
             return data.paypal_order_id;
           },
           onApprove: async function (ppData) {
+            paypalHandledErr = '';
             if (chkPayFeedback) {
               chkPayFeedback.textContent = 'Confirmando pago con PayPal...';
               chkPayFeedback.className = 'auth-alert is-success';
@@ -3041,8 +3055,9 @@
             });
             const data = res.data || {};
             if (!res.ok || !data.paid) {
+              paypalHandledErr = data.message || ('No se pudo capturar el pago en PayPal (HTTP ' + res.status + ').');
               if (chkPayFeedback) {
-                chkPayFeedback.textContent = data.message || 'No se pudo capturar el pago en PayPal.';
+                chkPayFeedback.textContent = paypalHandledErr;
                 chkPayFeedback.className = 'auth-alert is-error';
               }
               return;
@@ -3064,9 +3079,10 @@
               window.location.href = perfilUrl;
             }
           },
-          onError: function () {
+          onError: function (err) {
+            const detail = paypalHandledErr || (err && err.message ? String(err.message) : '');
             if (chkPayFeedback) {
-              chkPayFeedback.textContent = 'PayPal no pudo completar el cobro. Verifica tus datos o intenta nuevamente.';
+              chkPayFeedback.textContent = detail || 'PayPal no pudo completar el cobro. Verifica tus datos o intenta nuevamente.';
               chkPayFeedback.className = 'auth-alert is-error';
             }
           }
