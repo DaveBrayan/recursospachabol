@@ -365,6 +365,7 @@ class CatalogoRecursosService
             $discountText = trim((string) ($row['discount_text'] ?? ($catalogo[$slug]['discount'] ?? '')));
             $gallery = is_string($row['gallery'] ?? null) ? json_decode($row['gallery'], true) : ($row['gallery'] ?? null);
             $modules = is_string($row['modules'] ?? null) ? json_decode($row['modules'], true) : ($row['modules'] ?? null);
+            $folders = is_string($row['folders'] ?? null) ? json_decode($row['folders'], true) : ($row['folders'] ?? null);
             $features = is_string($row['features'] ?? null) ? json_decode($row['features'], true) : ($row['features'] ?? null);
             $bonus = is_string($row['bonus'] ?? null) ? json_decode($row['bonus'], true) : ($row['bonus'] ?? null);
             $storeCat = (string) ($row['category_slug'] ?? ($catalogo[$slug]['store_category'] ?? 'syso'));
@@ -403,6 +404,7 @@ class CatalogoRecursosService
                     'features' => $resolvedFeatures,
                     'gallery' => $resolvedGallery,
                     'modules' => $resolvedModules,
+                    'folders' => (is_array($folders) && !empty($folders)) ? $folders : ($existing['folders'] ?? []),
                     'sheet' => $this->buildProductSheet(['slug' => $slug], $storeCat, $resolvedModules, $title, $sub, $resolvedFilesCount),
                     'bonus' => (is_array($bonus) && !empty($bonus['title'])) ? $bonus : $existing['bonus'],
                 ]);
@@ -452,6 +454,7 @@ class CatalogoRecursosService
                 ],
                 'gallery' => $resolvedGallery,
                 'modules' => $resolvedModules,
+                'folders' => is_array($folders) ? $folders : [],
                 'sheet' => $this->buildProductSheet(['slug' => $slug], $storeCat, $resolvedModules, $title, $sub, $resolvedFilesCount),
                 'bonus' => (is_array($bonus) && !empty($bonus['title'])) ? $bonus : [
                     'title' => 'RESPALDO Y ACTUALIZACIONES:',
@@ -598,10 +601,32 @@ class CatalogoRecursosService
 
     /**
      * Construye el árbol navegable de carpetas y archivos para un recurso adquirido.
+     *
+     * Cuando el producto tiene carpetas reales sincronizadas desde PachaDash / Bunny.net,
+     * las devuelve en formato del explorador web (ocultando rutas privadas de almacenamiento
+     * al frontend cuando $includePrivatePaths es false).
      */
-    public function buildFolderTreeForProduct(array $producto): array
+    public function buildFolderTreeForProduct(array $producto, bool $includePrivatePaths = false): array
     {
-        $slug = $producto['slug'];
+        $slug = (string) ($producto['slug'] ?? 'recurso');
+        $dbFolders = $producto['folders'] ?? [];
+        if (is_array($dbFolders) && !empty($dbFolders)) {
+            $children = $this->buildDbFolderChildren($slug, $dbFolders, $includePrivatePaths);
+            if (!empty($children)) {
+                return [
+                    'id' => $slug,
+                    'name' => $producto['full_title'] ?? $slug,
+                    'slug' => $slug,
+                    'category' => $producto['category'] ?? 'Recursos',
+                    'store_category' => $producto['store_category'] ?? 'syso',
+                    'card_img' => asset($producto['card_img'] ?? 'images/card-syso-pro.jpg'),
+                    'type' => 'folder',
+                    'updated_at' => date('Y-m-d'),
+                    'children' => $children,
+                ];
+            }
+        }
+
         $children = [
             [
                 'id' => $slug . '-folder-00',
@@ -732,6 +757,63 @@ class CatalogoRecursosService
             'updated_at' => '2026-04-15',
             'children' => $children,
         ];
+    }
+
+    /**
+     * Convierte recursivamente la estructura `folders` de PachaDash al formato del explorador web.
+     */
+    protected function buildDbFolderChildren(string $slug, array $folders, bool $includePrivatePaths = false, string $prefix = ''): array
+    {
+        $nodes = [];
+        foreach (array_values($folders) as $idx => $fol) {
+            if (!is_array($fol)) {
+                continue;
+            }
+            $folderName = trim((string) ($fol['name'] ?? 'Carpeta ' . ($idx + 1)));
+            $folderId = trim((string) ($fol['id'] ?? '')) ?: ($slug . '-folder-' . $prefix . str_pad((string) $idx, 2, '0', STR_PAD_LEFT));
+            $folderUpdated = (string) ($fol['updated_at'] ?? date('Y-m-d'));
+
+            $children = [];
+            $subFolders = is_array($fol['folders'] ?? null) ? $fol['folders'] : [];
+            if (!empty($subFolders)) {
+                $children = $this->buildDbFolderChildren($slug, $subFolders, $includePrivatePaths, $prefix . $idx . '-');
+            }
+
+            foreach (array_values($fol['files'] ?? []) as $fIdx => $fl) {
+                if (!is_array($fl)) {
+                    continue;
+                }
+                $fileName = trim((string) ($fl['name'] ?? 'Archivo_' . ($fIdx + 1) . '.pdf'));
+                $ext = strtolower(trim((string) ($fl['ext'] ?? ''))) ?: (strtolower((string) pathinfo($fileName, PATHINFO_EXTENSION)) ?: 'file');
+                $fileId = trim((string) ($fl['id'] ?? '')) ?: ($folderId . '-f' . ($fIdx + 1));
+
+                $item = [
+                    'id' => $fileId,
+                    'name' => $fileName,
+                    'type' => 'file',
+                    'ext' => $ext,
+                    'size' => trim((string) ($fl['size'] ?? '1.0 MB')) ?: '1.0 MB',
+                    'updated_at' => (string) ($fl['updated_at'] ?? $folderUpdated),
+                    'description' => trim((string) ($fl['description'] ?? 'Documento técnico editable listo para implementar.')),
+                ];
+
+                if ($includePrivatePaths && !empty($fl['bunny_path'])) {
+                    $item['bunny_path'] = (string) $fl['bunny_path'];
+                }
+
+                $children[] = $item;
+            }
+
+            $nodes[] = [
+                'id' => $folderId,
+                'name' => $folderName,
+                'type' => 'folder',
+                'updated_at' => $folderUpdated,
+                'children' => $children,
+            ];
+        }
+
+        return $nodes;
     }
 
     /**

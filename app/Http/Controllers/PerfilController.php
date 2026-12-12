@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CommunityContribution;
 use App\Models\User;
+use App\Services\BunnyStorageService;
 use App\Services\CatalogoRecursosService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -18,8 +19,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class PerfilController extends Controller
 {
-    public function __construct(private CatalogoRecursosService $catalogoService)
-    {
+    public function __construct(
+        private CatalogoRecursosService $catalogoService,
+        private BunnyStorageService $bunnyStorage
+    ) {
     }
 
     /**
@@ -448,9 +451,23 @@ class PerfilController extends Controller
         abort_unless(isset($catalogo[$slug]), 404);
 
         $producto = $catalogo[$slug];
-        $tree = $this->catalogoService->buildFolderTreeForProduct($producto);
+        $tree = $this->catalogoService->buildFolderTreeForProduct($producto, true);
         $file = $this->catalogoService->findFileNode($tree, $fileId);
         abort_unless($file !== null, 404);
+
+        $bunnyPath = trim((string) ($file['bunny_path'] ?? ''));
+        if ($bunnyPath !== '') {
+            $downloaded = $this->bunnyStorage->downloadFile($bunnyPath);
+            abort_if(empty($downloaded['ok']), 502, $downloaded['message'] ?? 'No se pudo obtener el archivo.');
+
+            $safeName = preg_replace('/[\\\\\\/:"*?<>|]+/', '_', (string) $file['name']) ?: 'archivo';
+            $mime = (string) ($downloaded['content_type'] ?? $this->bunnyStorage->guessMimeType($safeName));
+
+            return response((string) ($downloaded['body'] ?? ''), 200, [
+                'Content-Type' => $mime,
+                'Content-Disposition' => 'attachment; filename="' . $safeName . '"',
+            ]);
+        }
 
         $content = $this->renderFileContent($producto, $file);
         $downloadName = pathinfo($file['name'], PATHINFO_FILENAME) . '_Ficha_Recursos_Pachabol.txt';
@@ -470,7 +487,7 @@ class PerfilController extends Controller
         abort_unless(isset($catalogo[$slug]), 404);
 
         $producto = $catalogo[$slug];
-        $tree = $this->catalogoService->buildFolderTreeForProduct($producto);
+        $tree = $this->catalogoService->buildFolderTreeForProduct($producto, true);
         $files = [];
         $this->collectFilesFromNode($tree, '', $files, null);
 
@@ -495,7 +512,7 @@ class PerfilController extends Controller
         abort_unless(isset($catalogo[$slug]), 404);
 
         $producto = $catalogo[$slug];
-        $tree = $this->catalogoService->buildFolderTreeForProduct($producto);
+        $tree = $this->catalogoService->buildFolderTreeForProduct($producto, true);
         $selectedIds = array_values(array_unique(array_map('strval', $validated['nodes'])));
 
         $files = [];
@@ -558,6 +575,18 @@ class PerfilController extends Controller
         }
 
         foreach ($files as $item) {
+            $bunnyPath = trim((string) ($item['node']['bunny_path'] ?? ''));
+            if ($bunnyPath !== '') {
+                $downloaded = $this->bunnyStorage->downloadFile($bunnyPath);
+                if (empty($downloaded['ok'])) {
+                    $zip->close();
+                    @unlink($zipPath);
+                    abort(502, $downloaded['message'] ?? 'No se pudo descargar uno de los archivos del almacenamiento.');
+                }
+                $zip->addFromString($item['path'], (string) ($downloaded['body'] ?? ''));
+                continue;
+            }
+
             $entryName = pathinfo($item['path'], PATHINFO_DIRNAME);
             $fileBase = pathinfo($item['path'], PATHINFO_BASENAME) . '.txt';
             $fullEntry = ($entryName && $entryName !== '.') ? ($entryName . '/' . $fileBase) : $fileBase;

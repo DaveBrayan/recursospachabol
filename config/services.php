@@ -50,4 +50,12 @@ return [
         'brand_name' => env('PAYPAL_BRAND_NAME', 'Recursos Pachabol'),
     ],
 
+    'bunny' => [
+        'enabled' => (bool) env('BUNNY_ENABLED', false),
+        'storage_zone' => env('BUNNY_STORAGE_ZONE', 'pachabol-drive'),
+        'api_key' => env('BUNNY_API_KEY', ''),
+        'storage_host' => env('BUNNY_STORAGE_HOST', 'https://storage.bunnycdn.com'),
+        'base_path' => env('BUNNY_BASE_PATH', 'PachaDash'),
+    ],
+
 ];

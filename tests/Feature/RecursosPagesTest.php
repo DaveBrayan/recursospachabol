@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -501,5 +502,115 @@ class RecursosPagesTest extends TestCase
         $this->deleteJson('/api/perfil/aportes/' . $id)
             ->assertStatus(200)
             ->assertJson(['ok' => true]);
+    }
+
+    public function test_mi_perfil_renders_synced_bunny_folders_privately_and_streams_real_files(): void
+    {
+        config([
+            'services.bunny.enabled' => true,
+            'services.bunny.storage_zone' => 'pachabol-drive',
+            'services.bunny.api_key' => 'bunny-secret-key-test',
+            'services.bunny.storage_host' => 'https://storage.bunnycdn.com',
+            'services.bunny.base_path' => 'PachaDash',
+        ]);
+
+        $this->partialMock(\App\Services\RecursosCmsSyncService::class, function ($mock) {
+            $mock->shouldReceive('getProducts')->andReturn([
+                [
+                    'id' => 1,
+                    'slug' => 'sistema-gerencial-360',
+                    'title' => 'SISTEMA GERENCIAL 360™',
+                    'category_slug' => 'liderazgo',
+                    'category_label' => 'Liderazgo',
+                    'price_bob' => 129,
+                    'old_price_bob' => 250,
+                    'is_active' => 1,
+                    'folders' => json_encode([
+                        [
+                            'id' => 'bn-fol-1',
+                            'name' => '01. Matrices Gerenciales',
+                            'updated_at' => '2026-12-12',
+                            'folders' => [
+                                [
+                                    'id' => 'bn-fol-1-sub',
+                                    'name' => 'Anexos Subcarpeta',
+                                    'updated_at' => '2026-12-12',
+                                    'folders' => [],
+                                    'files' => [
+                                        [
+                                            'id' => 'bn-real-sub',
+                                            'name' => 'Anexo_Plan.pdf',
+                                            'ext' => 'pdf',
+                                            'size' => '450 KB',
+                                            'updated_at' => '2026-12-12',
+                                            'bunny_path' => 'PachaDash/sistema-gerencial-360/01. Matrices Gerenciales/Anexos Subcarpeta/Anexo_Plan.pdf',
+                                        ],
+                                    ],
+                                ],
+                            ],
+                            'files' => [
+                                [
+                                    'id' => 'bn-real-1',
+                                    'name' => 'Matriz_Real.xlsx',
+                                    'ext' => 'xlsx',
+                                    'size' => '1.8 MB',
+                                    'updated_at' => '2026-12-12',
+                                    'bunny_path' => 'PachaDash/sistema-gerencial-360/01. Matrices Gerenciales/Matriz_Real.xlsx',
+                                ],
+                            ],
+                        ],
+                    ]),
+                ],
+            ]);
+        });
+
+        $user = \App\Models\User::factory()->create([
+            'name' => 'Ing. Carla Rojas',
+            'username' => 'carla.rojas',
+            'email' => 'carla@pachabol.com',
+        ]);
+        app(\App\Services\CatalogoRecursosService::class)->seedDemoOrdersForUser($user);
+        $this->actingAs($user);
+
+        // El explorador web muestra las carpetas y archivos reales SIN exponer rutas o URLs de Bunny.net
+        $page = $this->get('/mi-perfil');
+        $page->assertStatus(200)
+            ->assertSee('01. Matrices Gerenciales')
+            ->assertSee('Anexos Subcarpeta')
+            ->assertSee('Matriz_Real.xlsx')
+            ->assertDontSee('storage.bunnycdn.com')
+            ->assertDontSee('pachabol-drive')
+            ->assertDontSee('bunny_path')
+            ->assertDontSee('PachaDash/sistema-gerencial-360');
+
+        Http::fake([
+            'https://storage.bunnycdn.com/pachabol-drive/PachaDash/sistema-gerencial-360/01.%20Matrices%20Gerenciales/Matriz_Real.xlsx' => Http::response(
+                'REAL_EXCEL_BINARY_BYTES_2026',
+                200,
+                ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+            ),
+            'https://storage.bunnycdn.com/pachabol-drive/PachaDash/sistema-gerencial-360/01.%20Matrices%20Gerenciales/Anexos%20Subcarpeta/Anexo_Plan.pdf' => Http::response(
+                '%PDF-1.4 REAL_PDF_BYTES',
+                200,
+                ['Content-Type' => 'application/pdf']
+            ),
+        ]);
+
+        // Descarga individual directa vía servidor Recursos Pachabol
+        $dl = $this->get('/mi-perfil/descargar/sistema-gerencial-360/bn-real-1');
+        $dl->assertStatus(200);
+        $this->assertStringContainsString('Matriz_Real.xlsx', (string) $dl->headers->get('Content-Disposition'));
+        $this->assertSame('REAL_EXCEL_BINARY_BYTES_2026', $dl->getContent());
+
+        // Descarga completa en ZIP con archivos binarios reales y subcarpetas
+        $zipResp = $this->get('/mi-perfil/descargar-pack/sistema-gerencial-360');
+        $zipResp->assertStatus(200);
+        $zipFile = $zipResp->baseResponse->getFile()->getPathname();
+
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($zipFile) === true);
+        $this->assertSame('REAL_EXCEL_BINARY_BYTES_2026', $zip->getFromName('SISTEMA GERENCIAL 360™/01. Matrices Gerenciales/Matriz_Real.xlsx'));
+        $this->assertSame('%PDF-1.4 REAL_PDF_BYTES', $zip->getFromName('SISTEMA GERENCIAL 360™/01. Matrices Gerenciales/Anexos Subcarpeta/Anexo_Plan.pdf'));
+        $zip->close();
     }
 }
