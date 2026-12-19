@@ -5306,6 +5306,7 @@ svg.lucide {
 }
 
 .profile-res-files-chip,
+.profile-res-size-chip,
 .profile-res-date-chip {
   font-size: 11px;
   font-weight: 700;
@@ -5314,6 +5315,12 @@ svg.lucide {
   border: 1px solid #e3edf5;
   padding: 3px 9px;
   border-radius: 999px;
+}
+
+.profile-res-size-chip {
+  color: #06454a;
+  background: #eef8f7;
+  border-color: #cbe7e4;
 }
 
 .profile-resource-info h3 {

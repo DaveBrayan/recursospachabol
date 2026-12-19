@@ -613,7 +613,7 @@ class CatalogoRecursosService
         if (is_array($dbFolders) && !empty($dbFolders)) {
             $children = $this->buildDbFolderChildren($slug, $dbFolders, $includePrivatePaths);
             if (!empty($children)) {
-                return [
+                $root = [
                     'id' => $slug,
                     'name' => $producto['full_title'] ?? $slug,
                     'slug' => $slug,
@@ -624,6 +624,10 @@ class CatalogoRecursosService
                     'updated_at' => date('Y-m-d'),
                     'children' => $children,
                 ];
+                $totalBytes = $this->calculateTreeSizeBytes($root);
+                $root['total_bytes'] = $totalBytes;
+                $root['total_size_label'] = $this->formatBytes($totalBytes);
+                return $root;
             }
         }
 
@@ -746,7 +750,7 @@ class CatalogoRecursosService
             ],
         ];
 
-        return [
+        $root = [
             'id' => $slug,
             'name' => $producto['full_title'],
             'slug' => $slug,
@@ -757,6 +761,10 @@ class CatalogoRecursosService
             'updated_at' => '2026-04-15',
             'children' => $children,
         ];
+        $totalBytes = $this->calculateTreeSizeBytes($root);
+        $root['total_bytes'] = $totalBytes;
+        $root['total_size_label'] = $this->formatBytes($totalBytes);
+        return $root;
     }
 
     /**
@@ -787,12 +795,19 @@ class CatalogoRecursosService
                 $ext = strtolower(trim((string) ($fl['ext'] ?? ''))) ?: (strtolower((string) pathinfo($fileName, PATHINFO_EXTENSION)) ?: 'file');
                 $fileId = trim((string) ($fl['id'] ?? '')) ?: ($folderId . '-f' . ($fIdx + 1));
 
+                $sizeText = trim((string) ($fl['size'] ?? '1.0 MB')) ?: '1.0 MB';
+                $sizeBytes = (int) ($fl['size_bytes'] ?? 0);
+                if ($sizeBytes <= 0) {
+                    $sizeBytes = $this->parseSizeToBytes($sizeText);
+                }
+
                 $item = [
                     'id' => $fileId,
                     'name' => $fileName,
                     'type' => 'file',
                     'ext' => $ext,
-                    'size' => trim((string) ($fl['size'] ?? '1.0 MB')) ?: '1.0 MB',
+                    'size' => $sizeText,
+                    'size_bytes' => $sizeBytes,
                     'updated_at' => (string) ($fl['updated_at'] ?? $folderUpdated),
                     'description' => trim((string) ($fl['description'] ?? 'Documento técnico editable listo para implementar.')),
                 ];
@@ -831,6 +846,62 @@ class CatalogoRecursosService
         }
 
         return $count;
+    }
+
+    /**
+     * Calcula recursivamente el peso total en bytes de una carpeta o pack.
+     */
+    public function calculateTreeSizeBytes(array $node): int
+    {
+        if (($node['type'] ?? '') === 'file') {
+            $bytes = (int) ($node['size_bytes'] ?? 0);
+            if ($bytes > 0) {
+                return $bytes;
+            }
+            return $this->parseSizeToBytes((string) ($node['size'] ?? ''));
+        }
+
+        $total = 0;
+        foreach ($node['children'] ?? [] as $child) {
+            $total += $this->calculateTreeSizeBytes($child);
+        }
+
+        return $total;
+    }
+
+    public function parseSizeToBytes(string $sizeLabel): int
+    {
+        $clean = strtoupper(trim($sizeLabel));
+        if ($clean === '' || !preg_match('/([\d.,]+)\s*(TB|GB|MB|KB|B)?/', $clean, $m)) {
+            return 0;
+        }
+        $num = (float) str_replace(',', '.', $m[1]);
+        $unit = $m[2] ?? 'B';
+
+        return (int) round(match ($unit) {
+            'TB' => $num * 1099511627776,
+            'GB' => $num * 1073741824,
+            'MB' => $num * 1048576,
+            'KB' => $num * 1024,
+            default => $num,
+        });
+    }
+
+    public function formatBytes(int $bytes): string
+    {
+        if ($bytes <= 0) {
+            return '0 KB';
+        }
+        if ($bytes < 1024) {
+            return $bytes . ' B';
+        }
+        if ($bytes < 1048576) {
+            return number_format($bytes / 1024, 1) . ' KB';
+        }
+        if ($bytes < 1073741824) {
+            return number_format($bytes / 1048576, 2) . ' MB';
+        }
+        return number_format($bytes / 1073741824, 2) . ' GB';
     }
 
     /**

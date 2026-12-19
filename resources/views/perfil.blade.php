@@ -330,6 +330,9 @@
                   <span>{{ $recurso['category'] }}</span>
                 </span>
                 <span class="profile-res-files-chip">{{ $recurso['files_total'] }} archivos</span>
+                @if (!empty($recurso['total_size_label']))
+                  <span class="profile-res-size-chip" title="Peso total descargable">{{ $recurso['total_size_label'] }}</span>
+                @endif
                 <span class="profile-res-date-chip">Adquirido {{ $recurso['purchased_at'] }}</span>
                 @if (!empty($recurso['is_updated']))
                   <span class="profile-res-updated-chip" title="Normativa y documentos revisados">

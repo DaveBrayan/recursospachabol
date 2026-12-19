@@ -2343,14 +2343,39 @@
       openFolderByPath([pack]);
     };
 
+    function parseNodeSizeBytes(node) {
+      if (!node) return 0;
+      if (node.type === 'file') {
+        if (Number(node.size_bytes) > 0) return Number(node.size_bytes);
+        const m = String(node.size || '').toUpperCase().match(/([\d.,]+)\s*(TB|GB|MB|KB|B)?/);
+        if (!m) return 0;
+        const n = parseFloat(m[1].replace(',', '.')) || 0;
+        const u = m[2] || 'B';
+        const mult = u === 'TB' ? 1099511627776 : u === 'GB' ? 1073741824 : u === 'MB' ? 1048576 : u === 'KB' ? 1024 : 1;
+        return Math.round(n * mult);
+      }
+      if (Number(node.total_bytes) > 0) return Number(node.total_bytes);
+      return (node.children || []).reduce(function (acc, c) { return acc + parseNodeSizeBytes(c); }, 0);
+    }
+
+    function formatBytesClient(bytes) {
+      if (!bytes || bytes <= 0) return '';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+      if (bytes < 1073741824) return (bytes / 1048576).toFixed(2) + ' MB';
+      return (bytes / 1073741824).toFixed(2) + ' GB';
+    }
+
     function countChildrenStats(children) {
       let folders = 0;
       let files = 0;
+      let bytes = 0;
       (children || []).forEach(function (c) {
         if (c.type === 'folder') folders += 1;
         else files += 1;
+        bytes += parseNodeSizeBytes(c);
       });
-      return { folders: folders, files: files };
+      return { folders: folders, files: files, bytes: bytes, sizeLabel: formatBytesClient(bytes) };
     }
 
     function getFileIcon(ext) {
@@ -2457,7 +2482,8 @@
       const stats = countChildrenStats(sorted);
       if (explorerFolderSummary) {
         const locationName = currentPath.length ? currentPath[currentPath.length - 1].name : 'Mis Recursos';
-        explorerFolderSummary.textContent = locationName + ' — ' + stats.folders + ' carpeta(s), ' + stats.files + ' archivo(s)';
+        const sizeSuffix = stats.sizeLabel ? ' · ' + stats.sizeLabel : '';
+        explorerFolderSummary.textContent = locationName + ' — ' + stats.folders + ' carpeta(s), ' + stats.files + ' archivo(s)' + sizeSuffix;
       }
 
       if (explorerEmptySearch) {

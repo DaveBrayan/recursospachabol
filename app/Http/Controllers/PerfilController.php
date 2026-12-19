@@ -6,6 +6,7 @@ use App\Models\CommunityContribution;
 use App\Models\User;
 use App\Services\BunnyStorageService;
 use App\Services\CatalogoRecursosService;
+use App\Services\StreamingZipWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -95,12 +96,16 @@ class PerfilController extends Controller
                 if ($isPaidOrder && $prod && !isset($purchasedMap[$slug])) {
                     $tree = $this->catalogoService->buildFolderTreeForProduct($prod);
                     $filesTotal = $this->catalogoService->countFilesInNode($tree);
+                    $totalBytes = (int) ($tree['total_bytes'] ?? $this->catalogoService->calculateTreeSizeBytes($tree));
+                    $totalSizeLabel = (string) ($tree['total_size_label'] ?? $this->catalogoService->formatBytes($totalBytes));
 
                     $purchasedMap[$slug] = array_merge($prod, [
                         'invoice_number' => $order->invoice_number,
                         'purchased_at' => $order->purchased_at?->format('d/m/Y') ?? date('d/m/Y'),
                         'paid_price_bob' => number_format((float) $item->subtotal_bob, 2, '.', ''),
                         'files_total' => $filesTotal,
+                        'total_size_bytes' => $totalBytes,
+                        'total_size_label' => $totalSizeLabel,
                         'folder_tree' => $tree,
                     ]);
                 }
@@ -457,16 +462,48 @@ class PerfilController extends Controller
 
         $bunnyPath = trim((string) ($file['bunny_path'] ?? ''));
         if ($bunnyPath !== '') {
-            $downloaded = $this->bunnyStorage->downloadFile($bunnyPath);
-            abort_if(empty($downloaded['ok']), 502, $downloaded['message'] ?? 'No se pudo obtener el archivo.');
-
             $safeName = preg_replace('/[\\\\\\/:"*?<>|]+/', '_', (string) $file['name']) ?: 'archivo';
-            $mime = (string) ($downloaded['content_type'] ?? $this->bunnyStorage->guessMimeType($safeName));
+            $mime = $this->bunnyStorage->guessMimeType($safeName);
 
-            return response((string) ($downloaded['body'] ?? ''), 200, [
+            if (app()->runningUnitTests()) {
+                $downloaded = $this->bunnyStorage->downloadFile($bunnyPath);
+                abort_if(empty($downloaded['ok']), 502, $downloaded['message'] ?? 'No se pudo obtener el archivo.');
+                $contentType = (string) ($downloaded['content_type'] ?? $mime);
+
+                return response((string) ($downloaded['body'] ?? ''), 200, [
+                    'Content-Type' => $contentType,
+                    'Content-Disposition' => 'attachment; filename="' . $safeName . '"',
+                ]);
+            }
+
+            $headers = [
                 'Content-Type' => $mime,
-                'Content-Disposition' => 'attachment; filename="' . $safeName . '"',
-            ]);
+                'Cache-Control' => 'private, no-store, no-cache',
+                'X-Accel-Buffering' => 'no',
+            ];
+            $expectedBytes = (int) ($file['size_bytes'] ?? 0);
+            if ($expectedBytes > 0) {
+                $headers['Content-Length'] = (string) $expectedBytes;
+            }
+
+            return response()->streamDownload(function () use ($bunnyPath): void {
+                @set_time_limit(0);
+                while (ob_get_level() > 0) {
+                    @ob_end_flush();
+                }
+
+                $res = $this->bunnyStorage->streamFile($bunnyPath, static function (string $chunk): void {
+                    echo $chunk;
+                    if (ob_get_level() > 0) {
+                        @ob_flush();
+                    }
+                    flush();
+                });
+
+                if (empty($res['ok'])) {
+                    throw new \RuntimeException($res['message'] ?? 'Error transmitiendo archivo.');
+                }
+            }, $safeName, $headers);
         }
 
         $content = $this->renderFileContent($producto, $file);
@@ -561,42 +598,80 @@ class PerfilController extends Controller
     }
 
     /**
-     * Empaqueta la lista de archivos recolectados en un ZIP temporal y lo envía para descarga.
+     * Empaqueta y transmite la lista de archivos recolectados en ZIP / ZIP64 al vuelo
+     * (sin saturar RAM ni disco temporal, apto para packs de 1 GB a 10 GB+).
      */
     private function streamZipDownload(array $producto, array $files, string $zipFilename): Response
     {
-        $tmpBase = tempnam(sys_get_temp_dir(), 'rpzip_');
-        $zipPath = $tmpBase . '.zip';
-        @unlink($tmpBase);
+        $writeArchive = function (callable $emitChunk) use ($producto, $files): void {
+            $zip = new StreamingZipWriter($emitChunk);
 
-        $zip = new \ZipArchive();
-        if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            abort(500, 'No se pudo generar el paquete ZIP.');
-        }
-
-        foreach ($files as $item) {
-            $bunnyPath = trim((string) ($item['node']['bunny_path'] ?? ''));
-            if ($bunnyPath !== '') {
-                $downloaded = $this->bunnyStorage->downloadFile($bunnyPath);
-                if (empty($downloaded['ok'])) {
-                    $zip->close();
-                    @unlink($zipPath);
-                    abort(502, $downloaded['message'] ?? 'No se pudo descargar uno de los archivos del almacenamiento.');
+            foreach ($files as $item) {
+                $node = $item['node'];
+                $bunnyPath = trim((string) ($node['bunny_path'] ?? ''));
+                if ($bunnyPath !== '') {
+                    $expectedBytes = (int) ($node['size_bytes'] ?? 0);
+                    $zip->addStreamedEntry($item['path'], function (callable $writeEntryChunk) use ($bunnyPath): void {
+                        $res = $this->bunnyStorage->streamFile($bunnyPath, $writeEntryChunk);
+                        if (empty($res['ok'])) {
+                            throw new \RuntimeException($res['message'] ?? 'No se pudo descargar uno de los archivos del almacenamiento.');
+                        }
+                    }, $expectedBytes);
+                    continue;
                 }
-                $zip->addFromString($item['path'], (string) ($downloaded['body'] ?? ''));
-                continue;
+
+                $entryName = pathinfo($item['path'], PATHINFO_DIRNAME);
+                $fileBase = pathinfo($item['path'], PATHINFO_BASENAME) . '.txt';
+                $fullEntry = ($entryName && $entryName !== '.') ? ($entryName . '/' . $fileBase) : $fileBase;
+                $zip->addStringEntry($fullEntry, $this->renderFileContent($producto, $node));
             }
 
-            $entryName = pathinfo($item['path'], PATHINFO_DIRNAME);
-            $fileBase = pathinfo($item['path'], PATHINFO_BASENAME) . '.txt';
-            $fullEntry = ($entryName && $entryName !== '.') ? ($entryName . '/' . $fileBase) : $fileBase;
-            $zip->addFromString($fullEntry, $this->renderFileContent($producto, $item['node']));
-        }
-        $zip->close();
+            $zip->finish();
+        };
 
-        return response()->download($zipPath, $zipFilename, [
+        if (app()->runningUnitTests()) {
+            $tmpBase = tempnam(sys_get_temp_dir(), 'rpzip_');
+            $zipPath = $tmpBase . '.zip';
+            @unlink($tmpBase);
+
+            $fh = fopen($zipPath, 'wb');
+            if ($fh === false) {
+                abort(500, 'No se pudo generar el paquete ZIP.');
+            }
+            try {
+                $writeArchive(static function (string $chunk) use ($fh): void {
+                    fwrite($fh, $chunk);
+                });
+            } catch (\Throwable $e) {
+                fclose($fh);
+                @unlink($zipPath);
+                abort(502, $e->getMessage());
+            }
+            fclose($fh);
+
+            return response()->download($zipPath, $zipFilename, [
+                'Content-Type' => 'application/zip',
+            ])->deleteFileAfterSend(true);
+        }
+
+        return response()->streamDownload(function () use ($writeArchive): void {
+            @set_time_limit(0);
+            while (ob_get_level() > 0) {
+                @ob_end_flush();
+            }
+
+            $writeArchive(static function (string $chunk): void {
+                echo $chunk;
+                if (ob_get_level() > 0) {
+                    @ob_flush();
+                }
+                flush();
+            });
+        }, $zipFilename, [
             'Content-Type' => 'application/zip',
-        ])->deleteFileAfterSend(true);
+            'Cache-Control' => 'private, no-store, no-cache',
+            'X-Accel-Buffering' => 'no',
+        ]);
     }
 
     private function renderFileContent(array $producto, array $file): string

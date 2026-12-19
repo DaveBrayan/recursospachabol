@@ -553,7 +553,8 @@ class RecursosPagesTest extends TestCase
                                     'id' => 'bn-real-1',
                                     'name' => 'Matriz_Real.xlsx',
                                     'ext' => 'xlsx',
-                                    'size' => '1.8 MB',
+                                    'size' => '1.00 GB',
+                                    'size_bytes' => 1073741824,
                                     'updated_at' => '2026-12-12',
                                     'bunny_path' => 'PachaDash/sistema-gerencial-360/01. Matrices Gerenciales/Matriz_Real.xlsx',
                                 ],
@@ -578,6 +579,8 @@ class RecursosPagesTest extends TestCase
             ->assertSee('01. Matrices Gerenciales')
             ->assertSee('Anexos Subcarpeta')
             ->assertSee('Matriz_Real.xlsx')
+            ->assertSee('profile-res-size-chip', false)
+            ->assertSee('1.00 GB')
             ->assertDontSee('storage.bunnycdn.com')
             ->assertDontSee('pachabol-drive')
             ->assertDontSee('bunny_path')
