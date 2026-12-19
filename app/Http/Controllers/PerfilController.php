@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
@@ -476,8 +477,11 @@ class PerfilController extends Controller
                 ]);
             }
 
+            $opened = $this->bunnyStorage->openStream($bunnyPath);
+            abort_if(empty($opened['ok']) || empty($opened['stream']), 502, $opened['message'] ?? 'No se pudo obtener el archivo.');
+
             $headers = [
-                'Content-Type' => $mime,
+                'Content-Type' => (string) ($opened['content_type'] ?? $mime),
                 'Cache-Control' => 'private, no-store, no-cache',
                 'X-Accel-Buffering' => 'no',
             ];
@@ -486,23 +490,21 @@ class PerfilController extends Controller
                 $headers['Content-Length'] = (string) $expectedBytes;
             }
 
-            return response()->streamDownload(function () use ($bunnyPath): void {
+            $stream = $opened['stream'];
+
+            return response()->streamDownload(function () use ($stream): void {
                 @set_time_limit(0);
+                @ini_set('zlib.output_compression', '0');
                 while (ob_get_level() > 0) {
-                    @ob_end_flush();
+                    if (!@ob_end_clean()) {
+                        break;
+                    }
                 }
 
-                $res = $this->bunnyStorage->streamFile($bunnyPath, static function (string $chunk): void {
+                $this->bunnyStorage->pumpStream($stream, static function (string $chunk): void {
                     echo $chunk;
-                    if (ob_get_level() > 0) {
-                        @ob_flush();
-                    }
                     flush();
                 });
-
-                if (empty($res['ok'])) {
-                    throw new \RuntimeException($res['message'] ?? 'Error transmitiendo archivo.');
-                }
             }, $safeName, $headers);
         }
 
@@ -603,20 +605,52 @@ class PerfilController extends Controller
      */
     private function streamZipDownload(array $producto, array $files, string $zipFilename): Response
     {
-        $writeArchive = function (callable $emitChunk) use ($producto, $files): void {
+        $prefetchedStreams = [];
+        if (!app()->runningUnitTests()) {
+            foreach ($files as $idx => $item) {
+                $bunnyPath = trim((string) ($item['node']['bunny_path'] ?? ''));
+                if ($bunnyPath !== '') {
+                    $opened = $this->bunnyStorage->openStream($bunnyPath);
+                    abort_if(empty($opened['ok']) || empty($opened['stream']), 502, $opened['message'] ?? 'No se pudo obtener el archivo desde el almacenamiento.');
+                    $prefetchedStreams[$idx] = $opened['stream'];
+                    break;
+                }
+            }
+        }
+
+        $writeArchive = function (callable $emitChunk) use ($producto, $files, $prefetchedStreams): void {
             $zip = new StreamingZipWriter($emitChunk);
 
-            foreach ($files as $item) {
+            foreach ($files as $idx => $item) {
                 $node = $item['node'];
                 $bunnyPath = trim((string) ($node['bunny_path'] ?? ''));
                 if ($bunnyPath !== '') {
                     $expectedBytes = (int) ($node['size_bytes'] ?? 0);
-                    $zip->addStreamedEntry($item['path'], function (callable $writeEntryChunk) use ($bunnyPath): void {
-                        $res = $this->bunnyStorage->streamFile($bunnyPath, $writeEntryChunk);
-                        if (empty($res['ok'])) {
-                            throw new \RuntimeException($res['message'] ?? 'No se pudo descargar uno de los archivos del almacenamiento.');
-                        }
-                    }, $expectedBytes);
+                    $stream = $prefetchedStreams[$idx] ?? null;
+
+                    if ($stream !== null) {
+                        $zip->addStreamedEntry($item['path'], function (callable $writeEntryChunk) use ($stream): void {
+                            $this->bunnyStorage->pumpStream($stream, $writeEntryChunk);
+                        }, $expectedBytes);
+                        continue;
+                    }
+
+                    $opened = $this->bunnyStorage->openStream($bunnyPath);
+                    if (!empty($opened['ok']) && !empty($opened['stream'])) {
+                        $nextStream = $opened['stream'];
+                        $zip->addStreamedEntry($item['path'], function (callable $writeEntryChunk) use ($nextStream): void {
+                            $this->bunnyStorage->pumpStream($nextStream, $writeEntryChunk);
+                        }, $expectedBytes);
+                    } else {
+                        Log::warning('Saltando archivo inaccesible en ZIP', [
+                            'bunny_path' => $bunnyPath,
+                            'error' => $opened['message'] ?? 'unknown',
+                        ]);
+                        $zip->addStringEntry(
+                            $item['path'] . '.error.txt',
+                            'No se pudo obtener este archivo desde el almacenamiento: ' . ($opened['message'] ?? 'Error de lectura.')
+                        );
+                    }
                     continue;
                 }
 
@@ -656,15 +690,15 @@ class PerfilController extends Controller
 
         return response()->streamDownload(function () use ($writeArchive): void {
             @set_time_limit(0);
+            @ini_set('zlib.output_compression', '0');
             while (ob_get_level() > 0) {
-                @ob_end_flush();
+                if (!@ob_end_clean()) {
+                    break;
+                }
             }
 
             $writeArchive(static function (string $chunk): void {
                 echo $chunk;
-                if (ob_get_level() > 0) {
-                    @ob_flush();
-                }
                 flush();
             });
         }, $zipFilename, [

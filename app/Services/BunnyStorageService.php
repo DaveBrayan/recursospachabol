@@ -4,6 +4,8 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Psr\Http\Message\StreamInterface;
 
 class BunnyStorageService
 {
@@ -135,6 +137,107 @@ class BunnyStorageService
     }
 
     /**
+     * Abre un stream PSR-7 hacia Bunny.net (Guzzle stream => true) usando la verificación SSL
+     * automática de Laravel y validando el código HTTP antes de enviar cabeceras de descarga.
+     *
+     * @return array{ok:bool, stream?:StreamInterface, status_code?:int, content_type?:string, message?:string}
+     */
+    public function openStream(string $remotePath): array
+    {
+        $cfg = $this->getConfig();
+        if (!$this->isConfigured($cfg)) {
+            return ['ok' => false, 'status_code' => 422, 'message' => 'Almacenamiento Bunny.net no configurado.'];
+        }
+
+        $clean = $this->normalizePath($remotePath);
+        if ($clean === '') {
+            return ['ok' => false, 'status_code' => 422, 'message' => 'Ruta de archivo inválida.'];
+        }
+
+        $url = $this->buildObjectUrl($clean, $cfg);
+
+        try {
+            $response = Http::timeout(0)
+                ->connectTimeout(20)
+                ->withOptions([
+                    'stream' => true,
+                    'read_timeout' => 300,
+                ])
+                ->withHeaders([
+                    'AccessKey' => $cfg['api_key'],
+                ])
+                ->get($url);
+        } catch (\Throwable $e) {
+            $msg = $e->getMessage();
+            $isSslErr = str_contains($msg, 'cURL error 60')
+                || str_contains($msg, 'cURL error 77')
+                || str_contains($msg, 'SSL certificate problem');
+
+            if ($isSslErr && app()->isLocal()) {
+                try {
+                    $response = Http::timeout(0)
+                        ->connectTimeout(20)
+                        ->withoutVerifying()
+                        ->withOptions([
+                            'stream' => true,
+                            'read_timeout' => 300,
+                        ])
+                        ->withHeaders([
+                            'AccessKey' => $cfg['api_key'],
+                        ])
+                        ->get($url);
+                } catch (\Throwable $retryEx) {
+                    Log::error('BunnyStorageService openStream retry failed', ['path' => $clean, 'error' => $retryEx->getMessage()]);
+                    return ['ok' => false, 'status_code' => 502, 'message' => 'Error conectando con almacenamiento: ' . $retryEx->getMessage()];
+                }
+            } else {
+                Log::error('BunnyStorageService openStream failed', ['path' => $clean, 'error' => $msg]);
+                return ['ok' => false, 'status_code' => 502, 'message' => 'Error conectando con almacenamiento: ' . $msg];
+            }
+        }
+
+        if (!$response->successful()) {
+            Log::error('BunnyStorageService HTTP error', [
+                'path' => $clean,
+                'status' => $response->status(),
+            ]);
+            return [
+                'ok' => false,
+                'status_code' => $response->status(),
+                'message' => 'No se pudo obtener el archivo desde el almacenamiento (HTTP ' . $response->status() . ').',
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'status_code' => $response->status(),
+            'stream' => $response->toPsrResponse()->getBody(),
+            'content_type' => (string) ($response->header('Content-Type') ?: $this->guessMimeType($clean)),
+        ];
+    }
+
+    /**
+     * Lee y transmite un stream PSR-7 ya abierto por chunks de 64 KB (0 RAM).
+     */
+    public function pumpStream(StreamInterface $stream, callable $onChunk): int
+    {
+        if ($stream->isSeekable() && $stream->tell() > 0) {
+            $stream->rewind();
+        }
+        $bytes = 0;
+        while (!$stream->eof()) {
+            $chunk = $stream->read(65536);
+            if ($chunk === '') {
+                break;
+            }
+            $bytes += strlen($chunk);
+            $onChunk($chunk);
+        }
+        $stream->close();
+        return $bytes;
+    }
+
+    /**
      * Transmite un archivo de gran tamaño (1 GB - 10 GB+) por chunks directamente desde Bunny.net
      * sin cargarlo completo en memoria RAM de PHP.
      *
@@ -143,126 +246,17 @@ class BunnyStorageService
      */
     public function streamFile(string $remotePath, callable $onChunk): array
     {
-        $cfg = $this->getConfig();
-        if (!$this->isConfigured($cfg)) {
-            return ['ok' => false, 'message' => 'Almacenamiento Bunny.net no configurado.'];
+        $opened = $this->openStream($remotePath);
+        if (empty($opened['ok']) || empty($opened['stream'])) {
+            return $opened;
         }
 
-        $clean = $this->normalizePath($remotePath);
-        if ($clean === '') {
-            return ['ok' => false, 'message' => 'Ruta de archivo inválida.'];
-        }
-
-        $url = $this->buildObjectUrl($clean, $cfg);
-
-        // En pruebas PHPUnit usar Http::fake() para mantener compatibilidad con mocks
-        if (app()->runningUnitTests()) {
-            try {
-                $response = Http::timeout(90)
-                    ->withHeaders(['AccessKey' => $cfg['api_key']])
-                    ->get($url);
-
-                if (!$response->successful()) {
-                    return [
-                        'ok' => false,
-                        'status_code' => $response->status(),
-                        'message' => 'No se pudo obtener el archivo desde el almacenamiento (HTTP ' . $response->status() . ').',
-                    ];
-                }
-
-                $body = $response->body();
-                if ($body !== '') {
-                    $onChunk($body);
-                }
-
-                return [
-                    'ok' => true,
-                    'status_code' => $response->status(),
-                    'bytes' => strlen($body),
-                ];
-            } catch (\Throwable $e) {
-                return ['ok' => false, 'message' => 'Error descargando archivo privado: ' . $e->getMessage()];
-            }
-        }
-
-        if (!function_exists('curl_init')) {
-            $dl = $this->downloadFile($clean);
-            if (empty($dl['ok'])) {
-                return $dl;
-            }
-            $body = (string) ($dl['body'] ?? '');
-            if ($body !== '') {
-                $onChunk($body);
-            }
-            return ['ok' => true, 'bytes' => strlen($body)];
-        }
-
-        $ch = curl_init($url);
-        if ($ch === false) {
-            return ['ok' => false, 'message' => 'No se pudo inicializar cURL para transmitir el archivo.'];
-        }
-
-        $bytesReceived = 0;
-        $httpCode = 0;
-        $headerParsed = false;
-
-        curl_setopt_array($ch, [
-            CURLOPT_HTTPHEADER => ['AccessKey: ' . $cfg['api_key']],
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_CONNECTTIMEOUT => 20,
-            CURLOPT_TIMEOUT => 0,
-            CURLOPT_LOW_SPEED_LIMIT => 1024,
-            CURLOPT_LOW_SPEED_TIME => 180,
-            CURLOPT_HEADERFUNCTION => static function ($curl, string $headerLine) use (&$httpCode, &$headerParsed): int {
-                if (preg_match('#^HTTP/\S+\s+(\d{3})#i', $headerLine, $m)) {
-                    $httpCode = (int) $m[1];
-                } elseif (trim($headerLine) === '') {
-                    $headerParsed = true;
-                }
-                return strlen($headerLine);
-            },
-            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use ($onChunk, &$bytesReceived, &$httpCode): int {
-                if ($httpCode === 0) {
-                    $httpCode = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-                }
-                if ($httpCode >= 400) {
-                    return strlen($chunk);
-                }
-                $len = strlen($chunk);
-                if ($len > 0) {
-                    $bytesReceived += $len;
-                    $onChunk($chunk);
-                }
-                return $len;
-            },
-        ]);
-
-        $ok = curl_exec($ch);
-        $curlErr = curl_error($ch);
-        $finalCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        if ($ok === false || $curlErr !== '') {
-            return [
-                'ok' => false,
-                'status_code' => $finalCode ?: 502,
-                'message' => 'Error transmitiendo archivo desde el almacenamiento: ' . ($curlErr ?: 'conexión interrumpida'),
-            ];
-        }
-
-        if ($finalCode >= 400 || $finalCode === 0) {
-            return [
-                'ok' => false,
-                'status_code' => $finalCode,
-                'message' => 'No se pudo obtener el archivo desde el almacenamiento (HTTP ' . $finalCode . ').',
-            ];
-        }
+        $bytes = $this->pumpStream($opened['stream'], $onChunk);
 
         return [
             'ok' => true,
-            'status_code' => $finalCode,
-            'bytes' => $bytesReceived,
+            'status_code' => (int) ($opened['status_code'] ?? 200),
+            'bytes' => $bytes,
         ];
     }
 
