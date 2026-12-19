@@ -2622,28 +2622,58 @@
         const slug = getCurrentPackSlug();
         if (!slug || selectedNodeIds.size === 0) return;
 
-        explorerZipForm.querySelectorAll('.js-dyn-zip-input').forEach(function (n) { n.remove(); });
-        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-        const tokenInput = explorerZipForm.querySelector('input[name="_token"]');
-        if (tokenInput && csrfToken) tokenInput.value = csrfToken;
+        function submitServerSelection() {
+          explorerZipForm.querySelectorAll('.js-dyn-zip-input').forEach(function (n) { n.remove(); });
+          const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+          const tokenInput = explorerZipForm.querySelector('input[name="_token"]');
+          if (tokenInput && csrfToken) tokenInput.value = csrfToken;
 
-        const slugInput = document.createElement('input');
-        slugInput.type = 'hidden';
-        slugInput.name = 'slug';
-        slugInput.value = slug;
-        slugInput.className = 'js-dyn-zip-input';
-        explorerZipForm.appendChild(slugInput);
+          const slugInput = document.createElement('input');
+          slugInput.type = 'hidden';
+          slugInput.name = 'slug';
+          slugInput.value = slug;
+          slugInput.className = 'js-dyn-zip-input';
+          explorerZipForm.appendChild(slugInput);
 
-        selectedNodeIds.forEach(function (id) {
-          const inp = document.createElement('input');
-          inp.type = 'hidden';
-          inp.name = 'nodes[]';
-          inp.value = id;
-          inp.className = 'js-dyn-zip-input';
-          explorerZipForm.appendChild(inp);
+          selectedNodeIds.forEach(function (id) {
+            const inp = document.createElement('input');
+            inp.type = 'hidden';
+            inp.name = 'nodes[]';
+            inp.value = id;
+            inp.className = 'js-dyn-zip-input';
+            explorerZipForm.appendChild(inp);
+          });
+
+          explorerZipForm.submit();
+        }
+
+        if (folderExplorerApp.dataset.fastCdn === '1' && folderExplorerApp.dataset.preparePackUrl) {
+          runFastCdnPackDownload({
+            slug: slug,
+            nodes: Array.from(selectedNodeIds),
+            prepareUrl: folderExplorerApp.dataset.preparePackUrl,
+            fallback: submitServerSelection
+          });
+          return;
+        }
+
+        submitServerSelection();
+      });
+    }
+
+    if (explorerDownloadAllBtn) {
+      explorerDownloadAllBtn.addEventListener('click', function (e) {
+        if (folderExplorerApp.dataset.fastCdn !== '1' || !folderExplorerApp.dataset.preparePackUrl) return;
+        const slug = getCurrentPackSlug();
+        if (!slug) return;
+        e.preventDefault();
+        const fallbackHref = explorerDownloadAllBtn.href;
+        runFastCdnPackDownload({
+          slug: slug,
+          nodes: null,
+          prepareUrl: folderExplorerApp.dataset.preparePackUrl,
+          fallback: function () { window.location.assign(fallbackHref); }
         });
-
-        explorerZipForm.submit();
       });
     }
 
@@ -2690,7 +2720,208 @@
       });
     });
 
+    document.querySelectorAll('.js-fast-pack-dl').forEach(function (link) {
+      link.addEventListener('click', function (e) {
+        if (link.dataset.fastCdn !== '1' || !link.dataset.preparePackUrl) return;
+        const slug = link.dataset.slug;
+        if (!slug) return;
+        e.preventDefault();
+        const fallbackHref = link.href;
+        runFastCdnPackDownload({
+          slug: slug,
+          nodes: null,
+          prepareUrl: link.dataset.preparePackUrl,
+          fallback: function () { window.location.assign(fallbackHref); }
+        });
+      });
+    });
+
     renderExplorer();
+  }
+
+  function ensureFastDlProgressToast() {
+    let box = document.getElementById('pachaFastDlToast');
+    if (box) return box;
+    box = document.createElement('div');
+    box.id = 'pachaFastDlToast';
+    box.className = 'pack-dl-progress-toast is-hidden';
+    box.innerHTML =
+      '<div class="pack-dl-progress-head">' +
+        '<span id="pachaFastDlTitle">Preparando descarga rápida...</span>' +
+        '<span id="pachaFastDlPct">0%</span>' +
+      '</div>' +
+      '<div class="pack-dl-progress-track"><div class="pack-dl-progress-fill" id="pachaFastDlBar"></div></div>' +
+      '<div class="pack-dl-progress-sub" id="pachaFastDlSub">Conectando a red de alta velocidad...</div>';
+    document.body.appendChild(box);
+    return box;
+  }
+
+  function formatFastDlBytes(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
+    return (bytes / 1073741824).toFixed(2) + ' GB';
+  }
+
+  async function runFastCdnPackDownload(opts) {
+    const toast = ensureFastDlProgressToast();
+    const titleEl = document.getElementById('pachaFastDlTitle');
+    const pctEl = document.getElementById('pachaFastDlPct');
+    const barEl = document.getElementById('pachaFastDlBar');
+    const subEl = document.getElementById('pachaFastDlSub');
+
+    toast.classList.remove('is-hidden');
+    if (titleEl) titleEl.textContent = 'Preparando descarga rápida...';
+    if (pctEl) pctEl.textContent = '0%';
+    if (barEl) barEl.style.width = '0%';
+    if (subEl) subEl.textContent = 'Generando enlaces seguros de alta velocidad...';
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+    try {
+      const prepRes = await fetch(opts.prepareUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrfToken
+        },
+        body: JSON.stringify({
+          slug: opts.slug,
+          nodes: opts.nodes || null
+        })
+      });
+      const prepData = await prepRes.json();
+
+      if (!prepRes.ok || !prepData.ok || prepData.mode === 'server') {
+        toast.classList.add('is-hidden');
+        if (typeof opts.fallback === 'function') opts.fallback();
+        return;
+      }
+
+      if (prepData.mode === 'direct_archive' && prepData.single_archive_url) {
+        toast.classList.add('is-hidden');
+        window.location.assign(prepData.single_archive_url);
+        return;
+      }
+
+      const entries = Array.isArray(prepData.entries) ? prepData.entries : [];
+      if (!entries.length) {
+        toast.classList.add('is-hidden');
+        if (typeof opts.fallback === 'function') opts.fallback();
+        return;
+      }
+
+      const { downloadZip } = await import('https://cdn.jsdelivr.net/npm/client-zip@2.4.5/index.js');
+
+      const totalBytes = Math.max(0, Number(prepData.total_bytes || 0));
+      let writableStream = null;
+
+      if (typeof window.showSaveFilePicker === 'function' && totalBytes > 250 * 1024 * 1024) {
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: prepData.zip_filename || (opts.slug + '.zip'),
+            types: [{ description: 'Archivo ZIP', accept: { 'application/zip': ['.zip'] } }]
+          });
+          writableStream = await handle.createWritable();
+        } catch (pickerErr) {
+          if (pickerErr && pickerErr.name === 'AbortError') {
+            toast.classList.add('is-hidden');
+            return;
+          }
+          writableStream = null;
+        }
+      }
+
+      if (!writableStream && totalBytes > 600 * 1024 * 1024) {
+        toast.classList.add('is-hidden');
+        if (typeof opts.fallback === 'function') opts.fallback();
+        return;
+      }
+
+      let downloadedBytes = 0;
+      const startedAt = Date.now();
+      if (titleEl) titleEl.textContent = 'Descargando ' + (prepData.zip_filename || 'pack.zip');
+
+      function updateProgressUi() {
+        const elapsedSec = Math.max(0.2, (Date.now() - startedAt) / 1000);
+        const speedMbps = downloadedBytes / elapsedSec;
+        const pct = totalBytes > 0 ? Math.min(99, Math.round((downloadedBytes / totalBytes) * 100)) : 0;
+        if (pctEl) pctEl.textContent = totalBytes > 0 ? (pct + '%') : formatFastDlBytes(downloadedBytes);
+        if (barEl) barEl.style.width = totalBytes > 0 ? (pct + '%') : '35%';
+        if (subEl) {
+          subEl.textContent = formatFastDlBytes(downloadedBytes) +
+            (totalBytes > 0 ? (' / ' + formatFastDlBytes(totalBytes)) : '') +
+            ' · ' + formatFastDlBytes(Math.round(speedMbps)) + '/s';
+        }
+      }
+
+      async function* zipSourceGenerator() {
+        for (let i = 0; i < entries.length; i++) {
+          const item = entries[i];
+          if (!item.url) {
+            const textBody = String(item.text_content || '');
+            downloadedBytes += textBody.length;
+            updateProgressUi();
+            yield { name: item.path, input: textBody };
+            continue;
+          }
+
+          const fileRes = await fetch(item.url, { mode: 'cors', credentials: 'omit' });
+          if (!fileRes.ok || !fileRes.body) {
+            throw new Error('HTTP ' + fileRes.status + ' al descargar ' + item.path);
+          }
+
+          const reader = fileRes.body.getReader();
+          const trackedStream = new ReadableStream({
+            async pull(controller) {
+              const { done, value } = await reader.read();
+              if (done) {
+                controller.close();
+                return;
+              }
+              if (value) {
+                downloadedBytes += value.byteLength;
+                updateProgressUi();
+                controller.enqueue(value);
+              }
+            },
+            cancel() {
+              reader.cancel().catch(function () {});
+            }
+          });
+
+          yield { name: item.path, input: trackedStream };
+        }
+      }
+
+      const zipResponse = downloadZip(zipSourceGenerator());
+
+      if (writableStream) {
+        await zipResponse.body.pipeTo(writableStream);
+      } else {
+        const blob = await zipResponse.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = prepData.zip_filename || (opts.slug + '.zip');
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 10000);
+      }
+
+      if (pctEl) pctEl.textContent = '100%';
+      if (barEl) barEl.style.width = '100%';
+      if (titleEl) titleEl.textContent = '¡Descarga completada!';
+      setTimeout(function () { toast.classList.add('is-hidden'); }, 2200);
+    } catch (err) {
+      toast.classList.add('is-hidden');
+      if (typeof opts.fallback === 'function') {
+        opts.fallback();
+      }
+    }
   }
 
   // Modal de detalle de Factura / Recibo

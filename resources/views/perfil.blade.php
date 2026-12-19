@@ -346,7 +346,10 @@
 
             <div class="profile-resource-actions">
               <a href="{{ route('perfil.descargar-pack', $recurso['slug']) }}"
-                 class="btn btn-outline btn-sm"
+                 class="btn btn-outline btn-sm js-fast-pack-dl"
+                 data-slug="{{ $recurso['slug'] }}"
+                 data-fast-cdn="{{ !empty($fastCdnEnabled) ? '1' : '0' }}"
+                 data-prepare-pack-url="{{ route('perfil.preparar-pack') }}"
                  title="Descargar todo el recurso en ZIP">
                 <i data-lucide="package" aria-hidden="true"></i>
                 <span>Descargar Todo</span>
@@ -433,7 +436,9 @@
            id="folderExplorerApp"
            data-download-base="{{ url('/mi-perfil/descargar') }}"
            data-pack-zip-base="{{ url('/mi-perfil/descargar-pack') }}"
-           data-selected-zip-url="{{ route('perfil.descargar-seleccion') }}">
+           data-selected-zip-url="{{ route('perfil.descargar-seleccion') }}"
+           data-prepare-pack-url="{{ route('perfil.preparar-pack') }}"
+           data-fast-cdn="{{ !empty($fastCdnEnabled) ? '1' : '0' }}">
         <div class="explorer-toolbar">
           <div class="explorer-nav-controls">
             <button type="button" class="explorer-tool-btn" id="explorerHomeBtn" title="Ir a la carpeta raíz del recurso">

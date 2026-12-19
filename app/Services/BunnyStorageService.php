@@ -19,6 +19,9 @@ class BunnyStorageService
             'api_key' => trim((string) config('services.bunny.api_key', '')),
             'storage_host' => trim((string) config('services.bunny.storage_host', self::DEFAULT_HOST)) ?: self::DEFAULT_HOST,
             'base_path' => $this->normalizePath((string) config('services.bunny.base_path', 'PachaDash')),
+            'cdn_url' => trim((string) config('services.bunny.cdn_url', '')),
+            'cdn_token_key' => trim((string) config('services.bunny.cdn_token_key', '')),
+            'cdn_token_ttl' => max(60, (int) config('services.bunny.cdn_token_ttl', 3600)),
         ];
 
         $dashDb = trim((string) config('database.connections.pachadash_mysql.database', ''));
@@ -36,6 +39,11 @@ class BunnyStorageService
                     $cfg['api_key'] = trim((string) ($rows['bunny_api_key'] ?? $cfg['api_key']));
                     $cfg['storage_host'] = trim((string) ($rows['bunny_storage_host'] ?? $cfg['storage_host'])) ?: self::DEFAULT_HOST;
                     $cfg['base_path'] = $this->normalizePath((string) ($rows['bunny_base_path'] ?? $cfg['base_path']));
+                    $cfg['cdn_url'] = trim((string) ($rows['bunny_cdn_url'] ?? $cfg['cdn_url']));
+                    $cfg['cdn_token_key'] = trim((string) ($rows['bunny_cdn_token_key'] ?? $cfg['cdn_token_key']));
+                    if (!empty($rows['bunny_cdn_token_ttl'])) {
+                        $cfg['cdn_token_ttl'] = max(60, min(86400, (int) $rows['bunny_cdn_token_ttl']));
+                    }
                 }
             } catch (\Throwable) {
                 // Fallback a configuración local si PachaDash DB no está accesible
@@ -47,7 +55,57 @@ class BunnyStorageService
         }
         $cfg['storage_host'] = rtrim($cfg['storage_host'], '/');
 
+        if ($cfg['cdn_url'] !== '') {
+            if (!str_starts_with($cfg['cdn_url'], 'http://') && !str_starts_with($cfg['cdn_url'], 'https://')) {
+                $cfg['cdn_url'] = 'https://' . $cfg['cdn_url'];
+            }
+            $cfg['cdn_url'] = rtrim($cfg['cdn_url'], '/');
+        }
+
         return $cfg;
+    }
+
+    public function isCdnEnabled(?array $cfg = null): bool
+    {
+        $cfg = $cfg ?? $this->getConfig();
+        return !empty($cfg['enabled']) && trim((string) ($cfg['cdn_url'] ?? '')) !== '';
+    }
+
+    /**
+     * Construye la URL directa de descarga en Pull Zone CDN (descargas.pachabol.com)
+     * con firma SHA-256 Base64URL (Bunny Token Authentication) y expiración temporal.
+     */
+    public function buildSignedCdnUrl(string $remotePath, ?array $cfg = null, ?int $expiresOverride = null): string
+    {
+        $cfg = $cfg ?? $this->getConfig();
+        $baseUrl = rtrim((string) ($cfg['cdn_url'] ?? ''), '/');
+        if ($baseUrl === '') {
+            return '';
+        }
+
+        $clean = $this->normalizePath($remotePath);
+        if ($clean === '') {
+            return '';
+        }
+
+        $segments = array_map(
+            static fn (string $seg): string => rawurlencode($seg),
+            array_filter(explode('/', $clean), static fn ($s) => $s !== '')
+        );
+        $encodedPath = '/' . implode('/', $segments);
+        $signaturePath = '/' . $clean;
+
+        $tokenKey = trim((string) ($cfg['cdn_token_key'] ?? ''));
+        if ($tokenKey === '') {
+            return $baseUrl . $encodedPath;
+        }
+
+        $ttl = max(60, (int) ($cfg['cdn_token_ttl'] ?? 3600));
+        $expires = $expiresOverride ?? (time() + $ttl);
+        $rawHash = hash('sha256', $tokenKey . $signaturePath . $expires, true);
+        $token = str_replace('=', '', strtr(base64_encode($rawHash), '+/', '-_'));
+
+        return $baseUrl . $encodedPath . '?token=' . $token . '&expires=' . $expires;
     }
 
     public function isConfigured(?array $cfg = null): bool

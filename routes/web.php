@@ -21,6 +21,7 @@ Route::get('/mi-perfil', [PerfilController::class, 'index'])->name('perfil');
 Route::get('/mi-perfil/descargar/{slug}/{fileId}', [PerfilController::class, 'downloadFile'])->name('perfil.descargar');
 Route::get('/mi-perfil/descargar-pack/{slug}', [PerfilController::class, 'downloadAllZip'])->name('perfil.descargar-pack');
 Route::post('/mi-perfil/descargar-seleccion', [PerfilController::class, 'downloadSelectedZip'])->name('perfil.descargar-seleccion');
+Route::post('/mi-perfil/preparar-descarga-pack', [PerfilController::class, 'preparePackDownload'])->name('perfil.preparar-pack');
 
 Route::get('/checkout', [CheckoutController::class, 'index'])->name('checkout');
 Route::post('/api/checkout/libelula/registrar', [CheckoutController::class, 'registrarPago'])->name('api.checkout.registrar');

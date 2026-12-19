@@ -615,5 +615,48 @@ class RecursosPagesTest extends TestCase
         $this->assertSame('REAL_EXCEL_BINARY_BYTES_2026', $zip->getFromName('SISTEMA GERENCIAL 360™/01. Matrices Gerenciales/Matriz_Real.xlsx'));
         $this->assertSame('%PDF-1.4 REAL_PDF_BYTES', $zip->getFromName('SISTEMA GERENCIAL 360™/01. Matrices Gerenciales/Anexos Subcarpeta/Anexo_Plan.pdf'));
         $zip->close();
+
+        // Con Pull Zone CDN + Token Authentication activos:
+        // 1) Firma SHA-256 Base64URL exacta
+        // 2) /mi-perfil/descargar redirige directo a descargas.pachabol.com sin pasar bytes por cPanel
+        // 3) /mi-perfil/preparar-descarga-pack devuelve entradas firmadas para ZIP rápido en navegador
+        config([
+            'services.bunny.cdn_url' => 'https://descargas.pachabol.com',
+            'services.bunny.cdn_token_key' => 'mi-clave-secreta-cdn',
+            'services.bunny.cdn_token_ttl' => 1800,
+        ]);
+
+        $bunnySvc = app(\App\Services\BunnyStorageService::class);
+        $fixedExp = 1800000000;
+        $signedDemo = $bunnySvc->buildSignedCdnUrl(
+            'PachaDash/sistema-gerencial-360/01. Matrices Gerenciales/Matriz_Real.xlsx',
+            null,
+            $fixedExp
+        );
+        $expectedToken = str_replace(
+            '=',
+            '',
+            strtr(base64_encode(hash('sha256', 'mi-clave-secreta-cdn/PachaDash/sistema-gerencial-360/01. Matrices Gerenciales/Matriz_Real.xlsx1800000000', true)), '+/', '-_')
+        );
+        $this->assertSame(
+            'https://descargas.pachabol.com/PachaDash/sistema-gerencial-360/01.%20Matrices%20Gerenciales/Matriz_Real.xlsx?token=' . $expectedToken . '&expires=1800000000',
+            $signedDemo
+        );
+
+        $redirectDl = $this->get('/mi-perfil/descargar/sistema-gerencial-360/bn-real-1');
+        $redirectDl->assertStatus(302);
+        $loc = (string) $redirectDl->headers->get('Location');
+        $this->assertStringStartsWith('https://descargas.pachabol.com/PachaDash/sistema-gerencial-360/01.%20Matrices%20Gerenciales/Matriz_Real.xlsx?token=', $loc);
+
+        $prep = $this->postJson('/mi-perfil/preparar-descarga-pack', [
+            'slug' => 'sistema-gerencial-360',
+        ]);
+        $prep->assertStatus(200)
+            ->assertJson([
+                'ok' => true,
+                'mode' => 'cdn_zip',
+                'zip_filename' => 'sistema-gerencial-360-completo.zip',
+            ])
+            ->assertJsonCount(2, 'entries');
     }
 }

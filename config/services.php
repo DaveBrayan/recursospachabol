@@ -56,6 +56,9 @@ return [
         'api_key' => env('BUNNY_API_KEY', ''),
         'storage_host' => env('BUNNY_STORAGE_HOST', 'https://storage.bunnycdn.com'),
         'base_path' => env('BUNNY_BASE_PATH', 'PachaDash'),
+        'cdn_url' => env('BUNNY_CDN_URL', ''),
+        'cdn_token_key' => env('BUNNY_CDN_TOKEN_KEY', ''),
+        'cdn_token_ttl' => (int) env('BUNNY_CDN_TOKEN_TTL', 3600),
     ],
 
 ];

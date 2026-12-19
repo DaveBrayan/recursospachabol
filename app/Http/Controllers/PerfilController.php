@@ -180,6 +180,7 @@ class PerfilController extends Controller
 
         $relatedSuggestions = array_slice($candidatePool, 0, 4);
         $mustChangePassword = (bool) $user->must_change_password;
+        $fastCdnEnabled = $this->bunnyStorage->isCdnEnabled();
 
         return view('perfil', compact(
             'profile',
@@ -191,7 +192,8 @@ class PerfilController extends Controller
             'userContributions',
             'activeTab',
             'relatedSuggestions',
-            'mustChangePassword'
+            'mustChangePassword',
+            'fastCdnEnabled'
         ));
     }
 
@@ -463,6 +465,13 @@ class PerfilController extends Controller
 
         $bunnyPath = trim((string) ($file['bunny_path'] ?? ''));
         if ($bunnyPath !== '') {
+            if ($this->bunnyStorage->isCdnEnabled()) {
+                $signedUrl = $this->bunnyStorage->buildSignedCdnUrl($bunnyPath);
+                if ($signedUrl !== '') {
+                    return redirect()->away($signedUrl);
+                }
+            }
+
             $safeName = preg_replace('/[\\\\\\/:"*?<>|]+/', '_', (string) $file['name']) ?: 'archivo';
             $mime = $this->bunnyStorage->guessMimeType($safeName);
 
@@ -560,6 +569,109 @@ class PerfilController extends Controller
         abort_if(empty($files), 422, 'No se encontraron archivos válidos en la selección.');
 
         return $this->streamZipDownload($producto, $files, $slug . '-seleccion.zip');
+    }
+
+    /**
+     * Genera enlaces CDN firmados y temporales para armar o descargar packs a velocidad completa (150+ Mbps)
+     * directo desde el navegador sin pasar los gigabytes por el servidor cPanel.
+     */
+    public function preparePackDownload(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Inicia sesión para descargar tus recursos.',
+            ], 401);
+        }
+
+        $validated = $request->validate([
+            'slug' => ['required', 'string', 'max:180'],
+            'nodes' => ['nullable', 'array'],
+            'nodes.*' => ['required', 'string', 'max:200'],
+        ]);
+
+        $slug = (string) $validated['slug'];
+        $catalogo = $this->catalogoService->catalogo();
+        if (!isset($catalogo[$slug])) {
+            return response()->json(['ok' => false, 'message' => 'Recurso no encontrado.'], 404);
+        }
+
+        $producto = $catalogo[$slug];
+        $tree = $this->catalogoService->buildFolderTreeForProduct($producto, true);
+        $selectedIds = !empty($validated['nodes'])
+            ? array_values(array_unique(array_map('strval', $validated['nodes'])))
+            : null;
+
+        $files = [];
+        $this->collectFilesFromNode($tree, '', $files, $selectedIds, false);
+        if (empty($files)) {
+            return response()->json(['ok' => false, 'message' => 'No se encontraron archivos para descargar.'], 404);
+        }
+
+        $isSelection = $selectedIds !== null;
+        $zipFilename = $slug . ($isSelection ? '-seleccion.zip' : '-completo.zip');
+        $fallbackUrl = $isSelection ? route('perfil.descargar-seleccion') : route('perfil.descargar-pack', $slug);
+
+        if (!$this->bunnyStorage->isCdnEnabled()) {
+            return response()->json([
+                'ok' => true,
+                'mode' => 'server',
+                'zip_filename' => $zipFilename,
+                'fallback_url' => $fallbackUrl,
+            ]);
+        }
+
+        $cfg = $this->bunnyStorage->getConfig();
+        $entries = [];
+        $totalBytes = 0;
+
+        foreach ($files as $item) {
+            $node = $item['node'];
+            $bunnyPath = trim((string) ($node['bunny_path'] ?? ''));
+            $bytes = (int) ($node['size_bytes'] ?? 0);
+
+            if ($bunnyPath !== '') {
+                $totalBytes += max(0, $bytes);
+                $entries[] = [
+                    'path' => $item['path'],
+                    'url' => $this->bunnyStorage->buildSignedCdnUrl($bunnyPath, $cfg),
+                    'size_bytes' => $bytes,
+                ];
+                continue;
+            }
+
+            $entryName = pathinfo($item['path'], PATHINFO_DIRNAME);
+            $fileBase = pathinfo($item['path'], PATHINFO_BASENAME) . '.txt';
+            $fullEntry = ($entryName && $entryName !== '.') ? ($entryName . '/' . $fileBase) : $fileBase;
+            $textContent = $this->renderFileContent($producto, $node);
+            $totalBytes += strlen($textContent);
+
+            $entries[] = [
+                'path' => $fullEntry,
+                'url' => null,
+                'text_content' => $textContent,
+                'size_bytes' => strlen($textContent),
+            ];
+        }
+
+        $singleArchiveUrl = null;
+        if (count($entries) === 1 && !empty($entries[0]['url'])) {
+            $ext = strtolower((string) pathinfo((string) $entries[0]['path'], PATHINFO_EXTENSION));
+            if (in_array($ext, ['zip', 'rar', '7z'], true)) {
+                $singleArchiveUrl = $entries[0]['url'];
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'mode' => $singleArchiveUrl ? 'direct_archive' : 'cdn_zip',
+            'zip_filename' => $zipFilename,
+            'single_archive_url' => $singleArchiveUrl,
+            'total_bytes' => $totalBytes,
+            'fallback_url' => $fallbackUrl,
+            'entries' => $entries,
+        ]);
     }
 
     /**
