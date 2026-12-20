@@ -2842,58 +2842,204 @@
 
       let downloadedBytes = 0;
       const startedAt = Date.now();
+      let lastUiUpdateAt = 0;
       if (titleEl) titleEl.textContent = 'Descargando ' + (prepData.zip_filename || 'pack.zip');
 
-      function updateProgressUi() {
-        const elapsedSec = Math.max(0.2, (Date.now() - startedAt) / 1000);
-        const speedMbps = downloadedBytes / elapsedSec;
+      function updateProgressUi(force) {
+        const now = Date.now();
+        if (!force && (now - lastUiUpdateAt) < 90) return;
+        lastUiUpdateAt = now;
+        const elapsedSec = Math.max(0.2, (now - startedAt) / 1000);
+        const speedBytesPerSec = downloadedBytes / elapsedSec;
         const pct = totalBytes > 0 ? Math.min(99, Math.round((downloadedBytes / totalBytes) * 100)) : 0;
         if (pctEl) pctEl.textContent = totalBytes > 0 ? (pct + '%') : formatFastDlBytes(downloadedBytes);
         if (barEl) barEl.style.width = totalBytes > 0 ? (pct + '%') : '35%';
         if (subEl) {
           subEl.textContent = formatFastDlBytes(downloadedBytes) +
             (totalBytes > 0 ? (' / ' + formatFastDlBytes(totalBytes)) : '') +
-            ' · ' + formatFastDlBytes(Math.round(speedMbps)) + '/s';
+            ' · ' + formatFastDlBytes(Math.round(speedBytesPerSec)) + '/s';
+        }
+      }
+
+      const MAX_CONCURRENT_FETCHES = 16;
+      const MAX_BUFFERED_BYTES = 48 * 1024 * 1024;
+      const SMALL_FILE_THRESHOLD = 4 * 1024 * 1024;
+      const MAX_LOOKAHEAD = 32;
+
+      const slots = new Array(entries.length).fill(null);
+      let nextIndexToYield = 0;
+      let inFlightFetches = 0;
+      let bufferedBytes = 0;
+      let waiters = [];
+
+      function notifyWaiters() {
+        if (!waiters.length) return;
+        const pending = waiters;
+        waiters = [];
+        for (let k = 0; k < pending.length; k++) {
+          pending[k]();
+        }
+      }
+
+      async function fetchWithRetry(url, retries) {
+        let lastErr = null;
+        for (let attempt = 0; attempt <= retries; attempt++) {
+          try {
+            const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+            if (!res.ok || !res.body) {
+              throw new Error('HTTP ' + res.status);
+            }
+            return res;
+          } catch (err) {
+            lastErr = err;
+            if (attempt < retries) {
+              await new Promise(function (resolve) { setTimeout(resolve, 250 * (attempt + 1)); });
+            }
+          }
+        }
+        throw lastErr || new Error('Error de red al descargar archivo');
+      }
+
+      async function readResponseIntoUint8Array(res) {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let total = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength) {
+            chunks.push(value);
+            total += value.byteLength;
+            downloadedBytes += value.byteLength;
+            updateProgressUi(false);
+          }
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (let c = 0; c < chunks.length; c++) {
+          merged.set(chunks[c], offset);
+          offset += chunks[c].byteLength;
+        }
+        return merged;
+      }
+
+      function schedulePrefetch() {
+        const limit = Math.min(entries.length, nextIndexToYield + MAX_LOOKAHEAD);
+        for (let idx = nextIndexToYield; idx < limit; idx++) {
+          if (inFlightFetches >= MAX_CONCURRENT_FETCHES) break;
+          if (slots[idx]) continue;
+
+          const item = entries[idx];
+          if (!item.url) {
+            const textBody = String(item.text_content || '');
+            slots[idx] = {
+              bufferedSize: 0,
+              promise: Promise.resolve({ name: item.path, input: textBody, byteSize: textBody.length, isText: true, bufferedSize: 0 })
+            };
+            continue;
+          }
+
+          const knownSize = Number(item.size_bytes || 0);
+          const isSmall = knownSize > 0 && knownSize <= SMALL_FILE_THRESHOLD;
+          const streamAheadLimit = knownSize > 0 ? (nextIndexToYield + 2) : (nextIndexToYield + 6);
+
+          if (!isSmall && idx > streamAheadLimit) {
+            continue;
+          }
+
+          if (isSmall && idx > nextIndexToYield + 1 && (bufferedBytes + knownSize) > MAX_BUFFERED_BYTES) {
+            continue;
+          }
+
+          inFlightFetches++;
+          if (isSmall) {
+            bufferedBytes += knownSize;
+          }
+
+          const slot = { bufferedSize: isSmall ? knownSize : 0, promise: null };
+          slot.promise = (async function () {
+            if (isSmall) {
+              try {
+                const fileRes = await fetchWithRetry(item.url, 2);
+                const bytes = await readResponseIntoUint8Array(fileRes);
+                return { name: item.path, input: bytes, bufferedSize: slot.bufferedSize };
+              } finally {
+                inFlightFetches = Math.max(0, inFlightFetches - 1);
+                notifyWaiters();
+                schedulePrefetch();
+              }
+            }
+
+            let released = false;
+            function releaseStreamSlot() {
+              if (released) return;
+              released = true;
+              inFlightFetches = Math.max(0, inFlightFetches - 1);
+              notifyWaiters();
+              schedulePrefetch();
+            }
+
+            try {
+              const fileRes = await fetchWithRetry(item.url, 2);
+              const reader = fileRes.body.getReader();
+              const trackedStream = new ReadableStream({
+                async pull(controller) {
+                  try {
+                    const { done, value } = await reader.read();
+                    if (done) {
+                      releaseStreamSlot();
+                      controller.close();
+                      return;
+                    }
+                    if (value) {
+                      downloadedBytes += value.byteLength;
+                      updateProgressUi(false);
+                      controller.enqueue(value);
+                    }
+                  } catch (streamErr) {
+                    releaseStreamSlot();
+                    controller.error(streamErr);
+                  }
+                },
+                cancel() {
+                  releaseStreamSlot();
+                  reader.cancel().catch(function () {});
+                }
+              });
+
+              return { name: item.path, input: trackedStream, bufferedSize: 0 };
+            } catch (fetchErr) {
+              releaseStreamSlot();
+              throw fetchErr;
+            }
+          })();
+
+          slots[idx] = slot;
         }
       }
 
       async function* zipSourceGenerator() {
+        schedulePrefetch();
         for (let i = 0; i < entries.length; i++) {
-          const item = entries[i];
-          if (!item.url) {
-            const textBody = String(item.text_content || '');
-            downloadedBytes += textBody.length;
-            updateProgressUi();
-            yield { name: item.path, input: textBody };
-            continue;
+          nextIndexToYield = i;
+          schedulePrefetch();
+          while (!slots[i]) {
+            await new Promise(function (resolve) { waiters.push(resolve); });
+            schedulePrefetch();
           }
-
-          const fileRes = await fetch(item.url, { mode: 'cors', credentials: 'omit' });
-          if (!fileRes.ok || !fileRes.body) {
-            throw new Error('HTTP ' + fileRes.status + ' al descargar ' + item.path);
+          const resolved = await slots[i].promise;
+          slots[i] = null;
+          if (resolved.isText) {
+            downloadedBytes += resolved.byteSize;
+            updateProgressUi(false);
           }
-
-          const reader = fileRes.body.getReader();
-          const trackedStream = new ReadableStream({
-            async pull(controller) {
-              const { done, value } = await reader.read();
-              if (done) {
-                controller.close();
-                return;
-              }
-              if (value) {
-                downloadedBytes += value.byteLength;
-                updateProgressUi();
-                controller.enqueue(value);
-              }
-            },
-            cancel() {
-              reader.cancel().catch(function () {});
-            }
-          });
-
-          yield { name: item.path, input: trackedStream };
+          if (resolved.bufferedSize > 0) {
+            bufferedBytes = Math.max(0, bufferedBytes - resolved.bufferedSize);
+          }
+          schedulePrefetch();
+          yield { name: resolved.name, input: resolved.input };
         }
+        updateProgressUi(true);
       }
 
       const zipResponse = downloadZip(zipSourceGenerator());
